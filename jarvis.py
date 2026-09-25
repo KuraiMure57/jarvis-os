@@ -1,8 +1,8 @@
 import os
 import sys
 
-import google.generativeai as genai
 from dotenv import load_dotenv
+from google import genai
 from openai import OpenAI
 
 
@@ -15,10 +15,7 @@ load_dotenv()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
-# Modelo principal de Gemini.
 GEMINI_MODEL = "gemini-2.0-flash"
-
-# Modelo gratuito de respaldo en OpenRouter.
 OPENROUTER_MODEL = "meta-llama/llama-3-8b-instruct:free"
 
 MAX_TOKENS = 1024
@@ -35,24 +32,24 @@ def validate_environment():
     """
 
     if not GEMINI_API_KEY:
-        print("ERROR: Falta GEMINI_API_KEY en el archivo .env")
+        print("ERROR: Falta GEMINI_API_KEY en las variables de entorno.")
         sys.exit(1)
 
     if not OPENROUTER_API_KEY:
-        print("ERROR: Falta OPENROUTER_API_KEY en el archivo .env")
+        print("ERROR: Falta OPENROUTER_API_KEY en las variables de entorno.")
         sys.exit(1)
 
 
 # ============================================================
-# CONFIGURAR GEMINI
+# CLIENTE DE GEMINI
 # ============================================================
 
-def configure_gemini():
+def create_gemini_client():
     """
-    Configura la librería oficial de Gemini.
+    Crea el cliente oficial de Google Gemini.
     """
 
-    genai.configure(
+    return genai.Client(
         api_key=GEMINI_API_KEY
     )
 
@@ -61,29 +58,20 @@ def configure_gemini():
 # GEMINI - IA PRINCIPAL
 # ============================================================
 
-def ask_gemini(prompt):
+def ask_gemini(client, prompt):
     """
-    Envía una consulta a Gemini.
-
-    Devuelve:
-        str -> respuesta generada por Gemini
-
-    Si Gemini produce un error, la excepción se propaga
-    al router para activar el fallback.
+    Envía una consulta a Gemini utilizando la nueva
+    librería oficial google.genai.
     """
 
-    model = genai.GenerativeModel(
-        model_name=GEMINI_MODEL
-    )
-
-    response = model.generate_content(
-        prompt,
-        generation_config={
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt,
+        config={
             "max_output_tokens": MAX_TOKENS
         }
     )
 
-    # Comprobamos que Gemini realmente haya generado texto.
     if not response or not response.text:
         raise RuntimeError(
             "Gemini no devolvió contenido."
@@ -132,7 +120,14 @@ def ask_openrouter(prompt):
             "OpenRouter no devolvió ninguna respuesta."
         )
 
-    return response.choices[0].message.content
+    content = response.choices[0].message.content
+
+    if not content:
+        raise RuntimeError(
+            "OpenRouter devolvió una respuesta vacía."
+        )
+
+    return content
 
 
 # ============================================================
@@ -144,24 +139,12 @@ def should_fallback(error):
     Determina si un error de Gemini debe provocar
     el cambio automático a OpenRouter.
 
-    Se consideran recuperables principalmente:
-
-        429 -> límite de cuota / demasiadas peticiones
-        500 -> error temporal del servidor
-        503 -> servicio temporalmente no disponible
-
-    También comprobamos mensajes relacionados con:
-        - quota
-        - rate limit
-        - resource exhausted
-        - unavailable
-        - overloaded
+    Se consideran recuperables los errores relacionados
+    con cuota, límites, saturación o errores temporales.
     """
 
     error_text = str(error).lower()
 
-    # Errores habituales relacionados con cuota,
-    # saturación o disponibilidad temporal.
     fallback_keywords = [
         "429",
         "quota",
@@ -193,40 +176,23 @@ def ask_jarvis(prompt):
     """
     Router principal de Jarvis.
 
-    Flujo:
-
-        1. Gemini
-        2. Si Gemini falla por cuota/saturación/error temporal:
-           OpenRouter
-
-    El error de Gemini no se muestra al usuario cuando
-    se puede realizar correctamente el fallback.
+    Primero intenta utilizar Gemini.
+    Si Gemini falla por cuota, saturación o un error
+    temporal, utiliza automáticamente OpenRouter.
     """
 
+    gemini_client = create_gemini_client()
+
     try:
-
-        # ----------------------------------------------------
-        # PRIMER INTENTO: GEMINI
-        # ----------------------------------------------------
-
-        return ask_gemini(prompt)
+        return ask_gemini(
+            gemini_client,
+            prompt
+        )
 
     except Exception as error:
 
-        # ----------------------------------------------------
-        # GEMINI FALLA
-        # ----------------------------------------------------
-
         if should_fallback(error):
-
-            # No mostramos el error técnico de Gemini.
-            # Pasamos directamente al modelo de respaldo.
-
             return ask_openrouter(prompt)
-
-        # ----------------------------------------------------
-        # ERROR NO RECUPERABLE
-        # ----------------------------------------------------
 
         raise
 
@@ -238,33 +204,37 @@ def ask_jarvis(prompt):
 def main():
 
     # --------------------------------------------------------
-    # Comprobar variables de entorno
+    # Obtener la consulta ANTES de inicializar los clientes.
+    #
+    # GitHub Actions ejecuta:
+    #
+    # python jarvis.py "${{ github.event.inputs.consulta }}"
+    #
+    # Por tanto, si existe sys.argv[1], utilizamos directamente
+    # los argumentos y JAMÁS ejecutamos input().
     # --------------------------------------------------------
 
-    validate_environment()
+    if len(sys.argv) > 1:
+        prompt = " ".join(sys.argv[1:]).strip()
+    else:
+        prompt = input("Tú: ").strip()
 
     # --------------------------------------------------------
-    # Configurar Gemini
+    # Comprobar que existe una consulta
     # --------------------------------------------------------
-
-    configure_gemini()
-
-    print("Jarvis LLM Router")
-    print("=================")
-    print()
-
-    # --------------------------------------------------------
-    # Obtener consulta
-    # --------------------------------------------------------
-
-    prompt = input("Tú: ").strip()
 
     if not prompt:
         print("No se ha introducido ninguna consulta.")
         return
 
     # --------------------------------------------------------
-    # Ejecutar router
+    # Validar variables de entorno
+    # --------------------------------------------------------
+
+    validate_environment()
+
+    # --------------------------------------------------------
+    # Ejecutar Jarvis
     # --------------------------------------------------------
 
     try:
@@ -277,12 +247,11 @@ def main():
 
     except Exception as error:
 
-        # Este error solamente aparece si Gemini no pudo
-        # responder y tampoco se pudo utilizar OpenRouter.
-
         print()
         print("ERROR: No se pudo obtener una respuesta.")
         print(f"Detalle técnico: {error}")
+
+        sys.exit(1)
 
 
 # ============================================================
