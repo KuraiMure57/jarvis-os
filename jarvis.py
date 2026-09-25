@@ -1,8 +1,8 @@
 import os
 import sys
 
+import google.genai as genai
 from dotenv import load_dotenv
-from google import genai
 from openai import OpenAI
 
 
@@ -46,7 +46,8 @@ def validate_environment():
 
 def create_gemini_client():
     """
-    Crea el cliente oficial de Google Gemini.
+    Crea el cliente oficial de Google Gemini utilizando
+    la nueva librería google.genai.
     """
 
     return genai.Client(
@@ -60,8 +61,7 @@ def create_gemini_client():
 
 def ask_gemini(client, prompt):
     """
-    Envía una consulta a Gemini utilizando la nueva
-    librería oficial google.genai.
+    Envía una consulta a Gemini.
     """
 
     response = client.models.generate_content(
@@ -204,14 +204,14 @@ def ask_jarvis(prompt):
 def main():
 
     # --------------------------------------------------------
-    # Obtener la consulta ANTES de inicializar los clientes.
+    # Obtener la consulta.
     #
     # GitHub Actions ejecuta:
     #
     # python jarvis.py "${{ github.event.inputs.consulta }}"
     #
-    # Por tanto, si existe sys.argv[1], utilizamos directamente
-    # los argumentos y JAMÁS ejecutamos input().
+    # Si existe un argumento, se utiliza directamente y
+    # JAMÁS se ejecuta input().
     # --------------------------------------------------------
 
     if len(sys.argv) > 1:
