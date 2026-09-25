@@ -1,0 +1,46 @@
+name: Run Jarvis
+
+on:
+  workflow_dispatch:
+    inputs:
+      consulta:
+        description: "Consulta que quieres hacerle a Jarvis"
+        required: true
+        type: string
+
+jobs:
+  run-jarvis:
+    runs-on: ubuntu-latest
+
+    steps:
+      # ------------------------------------------------------
+      # Descargar el repositorio
+      # ------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------
+      # Configurar Python
+      # ------------------------------------------------------
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # ------------------------------------------------------
+      # Instalar dependencias
+      # ------------------------------------------------------
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install google-generativeai openai python-dotenv
+
+      # ------------------------------------------------------
+      # Ejecutar Jarvis
+      # ------------------------------------------------------
+      - name: Run Jarvis
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python jarvis.py "${{ inputs.consulta }}"
