@@ -67,29 +67,55 @@ Usuario ➔ GitHub Actions (Whisper Audio) ➔ Historial Airtable ➔ Condensaci
 - **Sistema de Herramientas:** Convertir a Jarvis en un agente capaz de decidir de forma inteligente si necesita usar la herramienta web, la herramienta de vídeo o el analizador de código según la intención del input.
 
 ### 6.6 Principio de Escalabilidad
+
 Cada nueva funcionalidad debe seguir tres principios básicos:
-1. No romper las capacidades existentes.
-2. Mantener los proveedores intercambiables.
-3. Añadir complejidad únicamente cuando aporte una capacidad real al asistente.
 
-La evolución objetivo de Jarvis OS es pasar de un simple script que consulta un LLM a un sistema modular de agente personal:
+1. **No romper las capacidades existentes.**
+2. **Mantener los proveedores intercambiables.**
+3. **Añadir complejidad únicamente cuando aporte una capacidad real al asistente.**
 
-                   JARVIS OS
-                       │
-        ┌──────────────┼──────────────┐
-        ↓              ↓              ↓
-     Memoria        Herramientas    Router
-        │              │              │
-     Airtable      Vídeo/Web/etc.   Gemini
-        │                             │
-   Condensación                   OpenRouter
-        │                             │
-        └──────────────┬──────────────┘
-                       ↓
-                 Modelo local
-                       ↓
-                 Respuesta
-                       ↓
-              Persistencia / Alertas
+La evolución objetivo de Jarvis OS es pasar progresivamente de un simple script que consulta un LLM a un sistema modular de agente personal:
 
-Objetivo a largo plazo: construir un asistente personal modular, persistente, económico, resistente a fallos de proveedores y capaz de ampliar sus herramientas progresivamente sin necesidad de rediseñar todo el sistema.
+```text
+                         +----------------+
+                         |    JARVIS OS   |
+                         +-------+--------+
+                                 |
+              +------------------+------------------+
+              |                  |                  |
+              v                  v                  v
+       +-------------+    +-------------+    +-------------+
+       |   MEMORIA   |    | HERRAMIENTAS|    |   ROUTER    |
+       +------+------+    +------+------+    +------+------+
+              |                  |                  |
+              v                  v                  v
+       +-------------+    +-------------+    +-------------+
+       |  Airtable   |    | Vídeo / Web |    |   Gemini    |
+       +------+------+    | / Código... |    +------+------+
+              |           +-------------+           |
+              v                                      v
+       +-------------+                        +-------------+
+       | Condensación|                        | OpenRouter  |
+       +-------------+                        +------+------+
+                                                       |
+                                                       v
+                                                +-------------+
+                                                | Modelo local|
+                                                |  (Ollama)   |
+                                                +------+------+
+                                                       |
+                         +-----------------------------+
+                         |
+                         v
+                  +-------------+
+                  |  Respuesta  |
+                  +------+------+
+                         |
+                         v
+              +---------------------+
+              | Persistencia /      |
+              | Alertas automáticas |
+              +---------------------+
+```
+
+**Objetivo a largo plazo:** construir un asistente personal modular, persistente, económico, resistente a fallos de proveedores y capaz de ampliar sus herramientas progresivamente sin necesidad de rediseñar todo el sistema.
