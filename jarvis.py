@@ -4,6 +4,7 @@ import sys
 import json
 import urllib.request
 import urllib.error
+import urllib.parse
 
 from dotenv import load_dotenv
 import google.genai as genai
@@ -16,12 +17,20 @@ load_dotenv()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
-AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv("AIRTABLE_PERSONAL_ACCESS_TOKEN")
-AIRTABLE_BASE_ID = os.getenv("AIRTABLE_BASE_ID")
+AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
+    "AIRTABLE_PERSONAL_ACCESS_TOKEN"
+)
+AIRTABLE_BASE_ID = os.getenv(
+    "AIRTABLE_BASE_ID"
+)
 
 GEMINI_MODEL = "gemini-3.8-flash"
 OPENROUTER_MODEL = "meta-llama/llama-3-8b-instruct:free"
+
 MAX_TOKENS = 1024
+MEMORY_MAX_CHARS = 2000
+MEMORY_MAX_OUTPUT_TOKENS = 256
+AIRTABLE_TABLE = "Jarvis"
 
 
 def validate_environment():
@@ -51,7 +60,11 @@ def compress_prompt(prompt):
 
     prompt = prompt.replace("\r\n", "\n").replace("\r", "\n")
 
-    parts = re.split(r"(```.*?```)", prompt, flags=re.DOTALL)
+    parts = re.split(
+        r"(```.*?```)",
+        prompt,
+        flags=re.DOTALL
+    )
 
     compressed_parts = []
 
@@ -102,7 +115,11 @@ def compress_prompt(prompt):
         # ----------------------------------------------------
 
         else:
-            part = re.sub(r"[ \t]+", " ", part)
+            part = re.sub(
+                r"[ \t]+",
+                " ",
+                part
+            )
 
             part = re.sub(
                 r"\n[ \t]*\n+",
@@ -125,10 +142,14 @@ def compress_prompt(prompt):
     compressed_length = len(compressed)
 
     if original_length > 0:
-        saved_characters = original_length - compressed_length
+        saved_characters = (
+            original_length - compressed_length
+        )
+
         saved_percentage = (
             saved_characters / original_length
         ) * 100
+
     else:
         saved_characters = 0
         saved_percentage = 0
@@ -140,6 +161,243 @@ def compress_prompt(prompt):
     )
 
     return compressed
+
+
+def get_airtable_history():
+    """
+    Recupera los últimos registros disponibles de Airtable.
+
+    Si Airtable no está configurado o falla, devuelve una lista vacía
+    para que Jarvis pueda continuar funcionando normalmente.
+    """
+
+    if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
+        print(
+            "[Aviso Airtable] Falta "
+            "AIRTABLE_PERSONAL_ACCESS_TOKEN. "
+            "No se cargará memoria."
+        )
+        return []
+
+    if not AIRTABLE_BASE_ID:
+        print(
+            "[Aviso Airtable] Falta AIRTABLE_BASE_ID. "
+            "No se cargará memoria."
+        )
+        return []
+
+    query_params = urllib.parse.urlencode(
+        {
+            "pageSize": "10"
+        }
+    )
+
+    url = (
+        f"https://api.airtable.com/v0/"
+        f"{AIRTABLE_BASE_ID}/"
+        f"{urllib.parse.quote(AIRTABLE_TABLE, safe='')}"
+        f"?{query_params}"
+    )
+
+    request = urllib.request.Request(
+        url,
+        method="GET"
+    )
+
+    request.add_header(
+        "Authorization",
+        f"Bearer {AIRTABLE_PERSONAL_ACCESS_TOKEN}"
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=30
+        ) as response:
+
+            status_code = response.getcode()
+
+            if status_code < 200 or status_code >= 300:
+                raise RuntimeError(
+                    f"Airtable respondió con HTTP "
+                    f"{status_code}."
+                )
+
+            response_data = response.read().decode(
+                "utf-8"
+            )
+
+        data = json.loads(response_data)
+
+        records = data.get("records", [])
+
+        if records:
+            print(
+                f"[Memoria] Recuperados "
+                f"{len(records)} registros de Airtable."
+            )
+
+        return records
+
+    except urllib.error.HTTPError as error:
+        print(
+            "[Aviso Airtable] Error HTTP al cargar "
+            f"memoria: {error.code}"
+        )
+
+    except urllib.error.URLError as error:
+        print(
+            "[Aviso Airtable] Error de conexión al "
+            f"cargar memoria: {error}"
+        )
+
+    except Exception as error:
+        print(
+            "[Aviso Airtable] No se pudo cargar "
+            f"la memoria: {error}"
+        )
+
+    return []
+
+
+def condense_history(history_records):
+    """
+    Convierte el historial de Airtable en memoria condensada.
+
+    Si el historial no supera MEMORY_MAX_CHARS, se utiliza directamente.
+
+    Si supera el límite, Gemini genera un resumen ultra-ligero
+    conservando únicamente datos técnicos, enlaces y decisiones clave.
+    """
+
+    if not history_records:
+        return ""
+
+    history_parts = []
+
+    for record in history_records:
+        fields = record.get("fields", {})
+
+        consulta = str(
+            fields.get("Consulta", "")
+        ).strip()
+
+        respuesta = str(
+            fields.get("Respuesta", "")
+        ).strip()
+
+        proveedor = str(
+            fields.get("Proveedor", "")
+        ).strip()
+
+        if not consulta and not respuesta:
+            continue
+
+        history_parts.append(
+            "CONSULTA:\n"
+            + consulta
+            + "\n"
+            + "RESPUESTA:\n"
+            + respuesta
+            + "\n"
+            + "PROVEEDOR:\n"
+            + proveedor
+        )
+
+    history_text = "\n\n---\n\n".join(
+        history_parts
+    ).strip()
+
+    if not history_text:
+        return ""
+
+    if len(history_text) <= MEMORY_MAX_CHARS:
+        print(
+            "[Memoria] Historial dentro del límite. "
+            "No es necesario condensarlo."
+        )
+        return history_text
+
+    print(
+        "[Memoria] Historial superior a "
+        f"{MEMORY_MAX_CHARS} caracteres. "
+        "Condensando con Gemini..."
+    )
+
+    condensation_prompt = (
+        "Resume el siguiente historial de conversación "
+        "manteniendo solo los datos técnicos, enlaces y "
+        "decisiones clave en menos de 5 líneas.\n\n"
+        f"{history_text}"
+    )
+
+    try:
+        client = genai.Client(
+            api_key=GEMINI_API_KEY
+        )
+
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=condensation_prompt,
+            config={
+                "max_output_tokens": MEMORY_MAX_OUTPUT_TOKENS
+            }
+        )
+
+        if not response or not response.text:
+            raise RuntimeError(
+                "Gemini no devolvió una condensación."
+            )
+
+        condensed = response.text.strip()
+
+        print(
+            "[Memoria] Historial condensado "
+            f"({len(history_text)} → "
+            f"{len(condensed)} caracteres)."
+        )
+
+        return condensed
+
+    except Exception as error:
+        print(
+            "[Aviso Memoria] No se pudo condensar "
+            f"el historial con Gemini: {error}"
+        )
+
+        # Como fallback, conservar solamente los últimos
+        # caracteres del historial para evitar enviar un
+        # contexto gigantesco al router.
+        fallback = history_text[-MEMORY_MAX_CHARS:]
+
+        print(
+            "[Memoria] Utilizando memoria de emergencia "
+            f"de los últimos {MEMORY_MAX_CHARS} caracteres."
+        )
+
+        return fallback
+
+
+def build_prompt_with_memory(consulta, memoria):
+    """
+    Combina la memoria condensada con la nueva consulta.
+
+    La memoria se presenta como contexto previo y la consulta
+    del usuario permanece claramente separada.
+    """
+
+    if not memoria:
+        return consulta
+
+    return (
+        "MEMORIA PREVIA DE JARVIS:\n"
+        "Utiliza esta información como contexto cuando sea "
+        "relevante para responder a la nueva consulta. "
+        "No inventes información que no aparezca aquí.\n\n"
+        f"{memoria}\n\n"
+        "--- NUEVA CONSULTA DEL USUARIO ---\n"
+        f"{consulta}"
+    )
 
 
 def ask_gemini(prompt):
@@ -191,26 +449,29 @@ def ask_openrouter(prompt):
 def ask_jarvis(prompt):
     try:
         response = ask_gemini(prompt)
+
         return response, "Gemini"
 
     except Exception as error:
         print(
-            "[Aviso] Fallo en Gemini, activando enrutador "
-            f"a OpenRouter. Detalle: {error}"
+            "[Aviso] Fallo en Gemini, activando "
+            "enrutador a OpenRouter. "
+            f"Detalle: {error}"
         )
 
         response = ask_openrouter(prompt)
+
         return response, "Llama (OpenRouter)"
 
 
-def save_to_airtable(consulta, respuesta, proveedor):
+def save_to_airtable(
+    consulta,
+    respuesta,
+    proveedor
+):
     """
-    Guarda la consulta, respuesta y proveedor utilizado en Airtable.
-
-    Utiliza únicamente urllib.request de la biblioteca estándar
-    de Python, por lo que no requiere ninguna dependencia adicional.
-
-    La tabla utilizada por defecto se llama "Jarvis".
+    Guarda la consulta, respuesta y proveedor utilizado
+    en Airtable utilizando únicamente urllib.request.
     """
 
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
@@ -223,17 +484,16 @@ def save_to_airtable(consulta, respuesta, proveedor):
 
     if not AIRTABLE_BASE_ID:
         print(
-            "[Aviso Airtable] Falta AIRTABLE_BASE_ID. "
+            "[Aviso Airtable] Falta "
+            "AIRTABLE_BASE_ID. "
             "No se guardará la conversación."
         )
         return
 
-    airtable_table = "Jarvis"
-
     url = (
         f"https://api.airtable.com/v0/"
         f"{AIRTABLE_BASE_ID}/"
-        f"{urllib.parse.quote(airtable_table, safe='')}"
+        f"{urllib.parse.quote(AIRTABLE_TABLE, safe='')}"
     )
 
     payload = {
@@ -248,7 +508,9 @@ def save_to_airtable(consulta, respuesta, proveedor):
         ]
     }
 
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(
+        payload
+    ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
@@ -276,11 +538,13 @@ def save_to_airtable(consulta, respuesta, proveedor):
 
             if status_code < 200 or status_code >= 300:
                 raise RuntimeError(
-                    f"Airtable respondió con HTTP {status_code}."
+                    f"Airtable respondió con HTTP "
+                    f"{status_code}."
                 )
 
         print(
-            "[Airtable] Conversación guardada correctamente."
+            "[Airtable] Conversación guardada "
+            "correctamente."
         )
 
     except urllib.error.HTTPError as error:
@@ -316,10 +580,14 @@ def main():
     # GitHub Actions proporciona la consulta como argumento:
     # python jarvis.py "${{ github.event.inputs.consulta }}"
     #
-    # No se utiliza input(), evitando EOFError en GitHub Actions.
+    # No se utiliza input(), evitando EOFError en
+    # GitHub Actions.
 
     if len(sys.argv) > 1:
-        prompt = " ".join(sys.argv[1:]).strip()
+        user_query = " ".join(
+            sys.argv[1:]
+        ).strip()
+
     else:
         print(
             "ERROR: No se proporcionó ninguna consulta "
@@ -327,12 +595,31 @@ def main():
         )
         return
 
-    if not prompt:
+    if not user_query:
         print("ERROR: La consulta está vacía.")
         return
 
     print("Jarvis LLM Router Activo")
     print("========================")
+
+    # --------------------------------------------------------
+    # MEMORIA - RECUPERAR HISTORIAL
+    # --------------------------------------------------------
+
+    history_records = get_airtable_history()
+
+    memoria = condense_history(
+        history_records
+    )
+
+    # --------------------------------------------------------
+    # CONSTRUIR CONSULTA CON MEMORIA
+    # --------------------------------------------------------
+
+    prompt = build_prompt_with_memory(
+        user_query,
+        memoria
+    )
 
     # --------------------------------------------------------
     # HEADROOM - COMPRESIÓN DEL PROMPT
@@ -352,16 +639,20 @@ def main():
     # --------------------------------------------------------
 
     try:
-        response, proveedor = ask_jarvis(prompt)
+        response, proveedor = ask_jarvis(
+            prompt
+        )
 
-        print(f"\nJarvis:\n{response}")
+        print(
+            f"\nJarvis:\n{response}"
+        )
 
         # ----------------------------------------------------
         # AIRTABLE - GUARDAR CONVERSACIÓN
         # ----------------------------------------------------
 
         save_to_airtable(
-            consulta=prompt,
+            consulta=user_query,
             respuesta=response,
             proveedor=proveedor
         )
