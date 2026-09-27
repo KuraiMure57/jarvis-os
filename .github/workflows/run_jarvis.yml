@@ -5,7 +5,7 @@ on:
     inputs:
       consulta:
         description: "Consulta que quieres hacerle a Jarvis"
-        required: true
+        required: false
         type: string
 
       url_video:
@@ -13,9 +13,16 @@ on:
         required: false
         type: string
 
+  # Permite iniciar automáticamente el bot.
+  # GitHub Actions no mantiene un proceso 24/7 de forma permanente:
+  # cada ejecución tiene un límite de tiempo.
+  schedule:
+    - cron: "*/5 * * * *"
+
 jobs:
   run-jarvis:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
 
     steps:
       - name: Checkout repository
@@ -96,6 +103,7 @@ jobs:
           rm -f "$AUDIO_FILE"
 
       - name: Prepare Jarvis query
+        if: ${{ github.event.inputs.consulta != '' }}
         env:
           USER_QUERY: ${{ github.event.inputs.consulta }}
           TRANSCRIPT_FILE: ${{ env.TRANSCRIPT_FILE }}
@@ -111,12 +119,27 @@ jobs:
             printf '%s\n' "$USER_QUERY" > jarvis_query.txt
           fi
 
-      - name: Run Jarvis
+      - name: Run Jarvis manually
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.consulta != '' }}
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
           AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           QUERY="$(cat jarvis_query.txt)"
           python jarvis.py "$QUERY"
+
+      - name: Run Jarvis Telegram Bot
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.consulta == '') }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
+          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python jarvis.py --telegram-bot
