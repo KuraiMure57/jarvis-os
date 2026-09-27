@@ -28,10 +28,15 @@ AIRTABLE_BASE_ID = os.getenv(
     "AIRTABLE_BASE_ID"
 )
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+TELEGRAM_BOT_TOKEN = os.getenv(
+    "TELEGRAM_BOT_TOKEN"
+)
+TELEGRAM_CHAT_ID = os.getenv(
+    "TELEGRAM_CHAT_ID"
+)
 
 GEMINI_MODEL = "gemini-3.8-flash"
-OPENROUTER_MODEL = "meta-llama/llama-3-8b-instruct:free"
+OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
 
 MAX_TOKENS = 1024
 MEMORY_MAX_CHARS = 2000
@@ -39,12 +44,10 @@ MEMORY_MAX_OUTPUT_TOKENS = 256
 
 AIRTABLE_TABLE = "Jarvis"
 
-TELEGRAM_API_URL = (
-    "https://api.telegram.org/bot"
-)
-
 TELEGRAM_POLL_TIMEOUT = 30
 TELEGRAM_REQUEST_TIMEOUT = 60
+
+TELEGRAM_API_URL = "https://api.telegram.org/bot"
 
 
 # ============================================================
@@ -81,7 +84,7 @@ def validate_environment(require_telegram=False):
 
 
 # ============================================================
-# COMPRESIÓN DE PROMPTS — HEADROOM
+# HEADROOM — COMPRESIÓN DE PROMPTS
 # ============================================================
 
 def compress_prompt(prompt):
@@ -93,23 +96,31 @@ def compress_prompt(prompt):
     prompt = prompt.replace("\r\n", "\n")
     prompt = prompt.replace("\r", "\n")
 
-    parts = re.split(r"(```.*?```)", prompt, flags=re.DOTALL)
+    parts = re.split(
+        r"(```.*?```)",
+        prompt,
+        flags=re.DOTALL
+    )
 
     compressed_parts = []
 
     for part in parts:
         if part.startswith("```") and part.endswith("```"):
             lines = part.split("\n")
-
             cleaned_lines = []
 
             for line in lines:
                 stripped = line.strip()
 
-                if stripped.startswith("#") or stripped.startswith("//"):
+                if stripped.startswith("#"):
                     continue
 
-                cleaned_lines.append(line.rstrip())
+                if stripped.startswith("//"):
+                    continue
+
+                cleaned_lines.append(
+                    line.rstrip()
+                )
 
             compressed_parts.append(
                 "\n".join(cleaned_lines)
@@ -133,7 +144,9 @@ def compress_prompt(prompt):
                 "\n".join(cleaned_lines)
             )
 
-    compressed = "\n".join(compressed_parts)
+    compressed = "\n".join(
+        compressed_parts
+    )
 
     compressed = re.sub(
         r"\n{3,}",
@@ -162,6 +175,28 @@ def compress_prompt(prompt):
 
 
 # ============================================================
+# AIRTABLE — CONFIGURACIÓN
+# ============================================================
+
+def get_airtable_url():
+    return (
+        f"https://api.airtable.com/v0/"
+        f"{AIRTABLE_BASE_ID}/"
+        f"{urllib.parse.quote(AIRTABLE_TABLE)}"
+    )
+
+
+def get_airtable_headers():
+    return {
+        "Authorization": (
+            "Bearer "
+            f"{AIRTABLE_PERSONAL_ACCESS_TOKEN}"
+        ),
+        "Content-Type": "application/json",
+    }
+
+
+# ============================================================
 # AIRTABLE — LECTURA DEL HISTORIAL
 # ============================================================
 
@@ -172,11 +207,7 @@ def get_airtable_history():
     if not AIRTABLE_BASE_ID:
         return []
 
-    url = (
-        f"https://api.airtable.com/v0/"
-        f"{AIRTABLE_BASE_ID}/"
-        f"{urllib.parse.quote(AIRTABLE_TABLE)}"
-    )
+    url = get_airtable_url()
 
     params = urllib.parse.urlencode({
         "pageSize": 10
@@ -187,13 +218,7 @@ def get_airtable_history():
     request = urllib.request.Request(
         url,
         method="GET",
-        headers={
-            "Authorization": (
-                "Bearer "
-                f"{AIRTABLE_PERSONAL_ACCESS_TOKEN}"
-            ),
-            "Content-Type": "application/json",
-        },
+        headers=get_airtable_headers()
     )
 
     try:
@@ -201,19 +226,58 @@ def get_airtable_history():
             request,
             timeout=30
         ) as response:
-            data = response.read().decode("utf-8")
+            raw_data = response.read().decode(
+                "utf-8"
+            )
 
-        return json.loads(data).get(
+        data = json.loads(raw_data)
+
+        return data.get(
             "records",
             []
         )
+
+    except urllib.error.HTTPError as exc:
+        error_body = exc.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
+        print(
+            "WARNING: Airtable devolvió "
+            f"HTTP {exc.code}: {error_body}"
+        )
+
+        return []
 
     except Exception as exc:
         print(
             "WARNING: No se pudo leer Airtable: "
             f"{exc}"
         )
+
         return []
+
+
+# ============================================================
+# AIRTABLE — EXTRACCIÓN COMPATIBLE DE CAMPOS
+# ============================================================
+
+def get_airtable_field(
+    fields,
+    field_name
+):
+    if field_name in fields:
+        return fields.get(field_name)
+
+    capitalized_name = field_name.capitalize()
+
+    if capitalized_name in fields:
+        return fields.get(
+            capitalized_name
+        )
+
+    return ""
 
 
 # ============================================================
@@ -227,18 +291,33 @@ def condense_history(history_records):
     history_parts = []
 
     for record in history_records:
-        fields = record.get("fields", {})
+        fields = record.get(
+            "fields",
+            {}
+        )
 
         consulta = str(
-            fields.get("Consulta", "")
+            get_airtable_field(
+                fields,
+                "consulta"
+            )
+            or ""
         ).strip()
 
         respuesta = str(
-            fields.get("Respuesta", "")
+            get_airtable_field(
+                fields,
+                "respuesta"
+            )
+            or ""
         ).strip()
 
         proveedor = str(
-            fields.get("Proveedor", "")
+            get_airtable_field(
+                fields,
+                "proveedor"
+            )
+            or ""
         ).strip()
 
         if not consulta and not respuesta:
@@ -250,7 +329,12 @@ def condense_history(history_records):
             f"Proveedor: {proveedor}"
         )
 
-    history = "\n\n".join(history_parts)
+    history = "\n\n".join(
+        history_parts
+    )
+
+    if not history:
+        return ""
 
     if len(history) <= MEMORY_MAX_CHARS:
         return history
@@ -276,19 +360,18 @@ def condense_history(history_records):
             }
         )
 
-        condensed = (
-            response.text
-            if response and response.text
-            else ""
-        )
+        condensed = ""
+
+        if response and response.text:
+            condensed = response.text.strip()
 
         if condensed:
-            return condensed.strip()
+            return condensed
 
     except Exception as exc:
         print(
-            "WARNING: No se pudo condensar la memoria: "
-            f"{exc}"
+            "WARNING: No se pudo condensar "
+            f"la memoria con Gemini: {exc}"
         )
 
     return history[-MEMORY_MAX_CHARS:]
@@ -316,7 +399,7 @@ def build_prompt_with_memory(
 
 
 # ============================================================
-# GEMINI
+# GEMINI — MODELO PRINCIPAL
 # ============================================================
 
 def ask_gemini(prompt):
@@ -332,16 +415,21 @@ def ask_gemini(prompt):
         }
     )
 
-    if not response or not response.text:
+    if not response:
         raise RuntimeError(
-            "Gemini no devolvió contenido."
+            "Gemini no devolvió ninguna respuesta."
+        )
+
+    if not response.text:
+        raise RuntimeError(
+            "Gemini devolvió una respuesta vacía."
         )
 
     return response.text.strip()
 
 
 # ============================================================
-# OPENROUTER
+# OPENROUTER — FALLBACK GRATUITO
 # ============================================================
 
 def ask_openrouter(prompt):
@@ -361,43 +449,63 @@ def ask_openrouter(prompt):
         max_tokens=MAX_TOKENS
     )
 
+    if not response:
+        raise RuntimeError(
+            "OpenRouter no devolvió ninguna respuesta."
+        )
+
+    if not response.choices:
+        raise RuntimeError(
+            "OpenRouter no devolvió ninguna elección."
+        )
+
     content = response.choices[0].message.content
 
     if not content:
         raise RuntimeError(
-            "OpenRouter no devolvió contenido."
+            "OpenRouter devolvió un mensaje vacío."
         )
 
     return content.strip()
 
 
 # ============================================================
-# ROUTER PRINCIPAL
+# ROUTER DE MODELOS
 # ============================================================
 
 def ask_jarvis(prompt):
     try:
-        print("Jarvis: utilizando Gemini...")
+        print(
+            f"Jarvis: utilizando Gemini "
+            f"({GEMINI_MODEL})..."
+        )
 
-        response = ask_gemini(prompt)
+        response = ask_gemini(
+            prompt
+        )
 
         return response, "Gemini"
 
     except Exception as gemini_error:
         print(
-            "WARNING: Gemini falló. "
-            "Activando fallback OpenRouter..."
+            "WARNING: Gemini falló."
         )
         print(
             f"Detalle Gemini: {gemini_error}"
         )
+        print(
+            "Jarvis: activando fallback "
+            f"OpenRouter ({OPENROUTER_MODEL})..."
+        )
 
         try:
-            response = ask_openrouter(prompt)
+            response = ask_openrouter(
+                prompt
+            )
 
             return (
                 response,
-                "Llama (OpenRouter)"
+                "Llama 3.3 70B (OpenRouter)"
             )
 
         except Exception as openrouter_error:
@@ -405,11 +513,11 @@ def ask_jarvis(prompt):
                 "Fallaron Gemini y OpenRouter.\n"
                 f"Gemini: {gemini_error}\n"
                 f"OpenRouter: {openrouter_error}"
-            )
+            ) from openrouter_error
 
 
 # ============================================================
-# AIRTABLE — GUARDADO
+# AIRTABLE — ESCRITURA
 # ============================================================
 
 def save_to_airtable(
@@ -419,7 +527,8 @@ def save_to_airtable(
 ):
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
         print(
-            "WARNING: AIRTABLE_PERSONAL_ACCESS_TOKEN "
+            "WARNING: "
+            "AIRTABLE_PERSONAL_ACCESS_TOKEN "
             "no está configurado."
         )
         return False
@@ -431,33 +540,26 @@ def save_to_airtable(
         )
         return False
 
-    url = (
-        f"https://api.airtable.com/v0/"
-        f"{AIRTABLE_BASE_ID}/"
-        f"{urllib.parse.quote(AIRTABLE_TABLE)}"
-    )
+    url = get_airtable_url()
 
     payload = {
         "fields": {
-            "Consulta": str(consulta),
-            "Respuesta": str(respuesta),
-            "Proveedor": str(proveedor),
+            "consulta": str(consulta),
+            "respuesta": str(respuesta),
+            "proveedor": str(proveedor),
         }
     }
 
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(
+        payload,
+        ensure_ascii=False
+    ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
         data=data,
         method="POST",
-        headers={
-            "Authorization": (
-                "Bearer "
-                f"{AIRTABLE_PERSONAL_ACCESS_TOKEN}"
-            ),
-            "Content-Type": "application/json",
-        },
+        headers=get_airtable_headers()
     )
 
     try:
@@ -467,14 +569,32 @@ def save_to_airtable(
         ) as response:
             response.read()
 
-        print("Airtable: registro guardado.")
+        print(
+            "Airtable: registro guardado "
+            "correctamente."
+        )
+
         return True
+
+    except urllib.error.HTTPError as exc:
+        error_body = exc.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
+        print(
+            "WARNING: Airtable devolvió "
+            f"HTTP {exc.code}: {error_body}"
+        )
+
+        return False
 
     except Exception as exc:
         print(
-            "WARNING: No se pudo guardar en Airtable: "
-            f"{exc}"
+            "WARNING: No se pudo guardar "
+            f"en Airtable: {exc}"
         )
+
         return False
 
 
@@ -483,7 +603,9 @@ def save_to_airtable(
 # ============================================================
 
 def process_jarvis_query(consulta):
-    consulta = str(consulta).strip()
+    consulta = str(
+        consulta
+    ).strip()
 
     if not consulta:
         raise ValueError(
@@ -493,7 +615,9 @@ def process_jarvis_query(consulta):
     print(
         "\n=================================================="
     )
-    print("JARVIS — NUEVA CONSULTA")
+    print(
+        "JARVIS OS — NUEVA CONSULTA"
+    )
     print(
         "=================================================="
     )
@@ -527,7 +651,7 @@ def process_jarvis_query(consulta):
 
 
 # ============================================================
-# TELEGRAM — API HTTP NATIVA
+# TELEGRAM — API
 # ============================================================
 
 def telegram_api_call(
@@ -536,7 +660,8 @@ def telegram_api_call(
 ):
     if not TELEGRAM_BOT_TOKEN:
         raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN no está configurado."
+            "TELEGRAM_BOT_TOKEN "
+            "no está configurado."
         )
 
     url = (
@@ -547,20 +672,19 @@ def telegram_api_call(
 
     data = None
 
-    headers = {
-        "Content-Type": "application/json"
-    }
-
     if payload is not None:
         data = json.dumps(
-            payload
+            payload,
+            ensure_ascii=False
         ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
         data=data,
         method="POST",
-        headers=headers,
+        headers={
+            "Content-Type": "application/json"
+        }
     )
 
     try:
@@ -572,7 +696,9 @@ def telegram_api_call(
                 "utf-8"
             )
 
-        result = json.loads(raw)
+        result = json.loads(
+            raw
+        )
 
     except urllib.error.HTTPError as exc:
         error_body = exc.read().decode(
@@ -587,7 +713,8 @@ def telegram_api_call(
 
     except Exception as exc:
         raise RuntimeError(
-            f"Error comunicando con Telegram: {exc}"
+            "Error comunicando con Telegram: "
+            f"{exc}"
         ) from exc
 
     if not result.get("ok"):
@@ -596,7 +723,9 @@ def telegram_api_call(
             f"{result}"
         )
 
-    return result.get("result")
+    return result.get(
+        "result"
+    )
 
 
 # ============================================================
@@ -612,7 +741,6 @@ def telegram_send_message(
 
     text = str(text)
 
-    # Telegram limita los mensajes a 4096 caracteres.
     chunks = [
         text[i:i + 4000]
         for i in range(
@@ -633,23 +761,39 @@ def telegram_send_message(
 
 
 # ============================================================
-# TELEGRAM — PROCESAMIENTO DE MENSAJE
+# TELEGRAM — PROCESAMIENTO DE MENSAJES
 # ============================================================
 
-def process_telegram_message(message):
+def process_telegram_message(
+    message
+):
     if not message:
         return
 
-    chat = message.get("chat", {})
-    chat_id = chat.get("id")
+    chat = message.get(
+        "chat",
+        {}
+    )
+
+    chat_id = chat.get(
+        "id"
+    )
 
     if chat_id is None:
         return
 
-    user = message.get("from", {})
-    username = user.get("username")
+    user = message.get(
+        "from",
+        {}
+    )
 
-    text = message.get("text")
+    username = user.get(
+        "username"
+    )
+
+    text = message.get(
+        "text"
+    )
 
     if not text:
         telegram_send_message(
@@ -667,19 +811,23 @@ def process_telegram_message(message):
     if not text:
         return
 
-    if text.startswith("/start"):
+    if text.startswith(
+        "/start"
+    ):
         telegram_send_message(
             chat_id,
             (
                 "🤖 Jarvis OS activo.\n\n"
-                "Envíame una consulta, un enlace de "
-                "YouTube/Twitch o cualquier texto que "
-                "quieras procesar."
+                "Envíame una consulta, un enlace "
+                "de YouTube/Twitch o cualquier texto "
+                "que quieras procesar."
             )
         )
         return
 
-    if text.startswith("/help"):
+    if text.startswith(
+        "/help"
+    ):
         telegram_send_message(
             chat_id,
             (
@@ -689,6 +837,16 @@ def process_telegram_message(message):
                 "También puedes enviar directamente "
                 "una consulta o un enlace de vídeo."
             )
+        )
+        return
+
+    if (
+        TELEGRAM_CHAT_ID
+        and str(chat_id) != str(TELEGRAM_CHAT_ID)
+    ):
+        print(
+            "Telegram: mensaje ignorado. "
+            "El chat no coincide con TELEGRAM_CHAT_ID."
         )
         return
 
@@ -707,8 +865,10 @@ def process_telegram_message(message):
             "⏳ Jarvis está procesando tu consulta..."
         )
 
-        respuesta, proveedor = process_jarvis_query(
-            text
+        respuesta, proveedor = (
+            process_jarvis_query(
+                text
+            )
         )
 
         telegram_response = (
@@ -724,8 +884,8 @@ def process_telegram_message(message):
 
     except Exception as exc:
         print(
-            "ERROR procesando mensaje de Telegram: "
-            f"{exc}"
+            "ERROR procesando mensaje "
+            f"de Telegram: {exc}"
         )
 
         try:
@@ -740,13 +900,13 @@ def process_telegram_message(message):
 
         except Exception as telegram_error:
             print(
-                "ERROR enviando error a Telegram: "
-                f"{telegram_error}"
+                "ERROR enviando el error "
+                f"a Telegram: {telegram_error}"
             )
 
 
 # ============================================================
-# TELEGRAM — POLLING
+# TELEGRAM — POLLING CONTINUO
 # ============================================================
 
 def run_telegram_bot():
@@ -755,23 +915,31 @@ def run_telegram_bot():
     )
 
     print(
-        "=================================================="
+        "\n=================================================="
     )
-    print("JARVIS OS — TELEGRAM BOT")
+    print(
+        "JARVIS OS — TELEGRAM BOT"
+    )
     print(
         "=================================================="
     )
 
-    print("Comprobando conexión con Telegram...")
+    print(
+        "Comprobando conexión con Telegram..."
+    )
 
     bot_info = telegram_api_call(
         "getMe"
     )
 
     if bot_info:
+        username = bot_info.get(
+            "username",
+            "desconocido"
+        )
+
         print(
-            "Bot conectado: "
-            f"@{bot_info.get('username', 'desconocido')}"
+            f"Bot conectado: @{username}"
         )
 
     offset = None
@@ -825,15 +993,15 @@ def run_telegram_bot():
 
         except Exception as exc:
             print(
-                "WARNING: Error en polling de Telegram: "
-                f"{exc}"
+                "WARNING: Error en polling "
+                f"de Telegram: {exc}"
             )
 
             time.sleep(5)
 
 
 # ============================================================
-# EJECUCIÓN PRINCIPAL
+# MAIN
 # ============================================================
 
 def main():
@@ -860,24 +1028,31 @@ def main():
         print(
             "  python jarvis.py --telegram-bot"
         )
+
         sys.exit(1)
 
     user_query = " ".join(
         sys.argv[1:]
     ).strip()
 
-    respuesta, proveedor = process_jarvis_query(
-        user_query
+    respuesta, proveedor = (
+        process_jarvis_query(
+            user_query
+        )
     )
 
     print(
         "\n=================================================="
     )
-    print("RESPUESTA DE JARVIS")
+    print(
+        "RESPUESTA DE JARVIS"
+    )
     print(
         "=================================================="
     )
-    print(respuesta)
+    print(
+        respuesta
+    )
     print(
         f"\nProveedor: {proveedor}"
     )
