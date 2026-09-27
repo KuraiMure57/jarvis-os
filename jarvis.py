@@ -4,7 +4,6 @@ import re
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 from dotenv import load_dotenv
@@ -179,11 +178,7 @@ def compress_prompt(prompt):
 # ============================================================
 
 def get_airtable_url():
-    return (
-        f"https://airtable.com"
-        f"{AIRTABLE_BASE_ID}"
-        f"/Table%201"
-    )
+    return f"https://airtable.com{AIRTABLE_BASE_ID}/Table%201"
 
 
 def get_airtable_headers():
@@ -757,7 +752,7 @@ def telegram_send_message(
 
 
 # ============================================================
-# TELEGRAM — MENSAJES
+# TELEGRAM — PROCESAMIENTO DE MENSAJES
 # ============================================================
 
 def process_telegram_message(
