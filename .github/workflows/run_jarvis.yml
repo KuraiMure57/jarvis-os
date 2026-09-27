@@ -65,10 +65,11 @@ jobs:
             exit 1
           fi
 
-          echo "Iniciando transcripción rápida con Whisper tiny..."
+          echo "Iniciando transcripción con Whisper base en español..."
 
           whisper "$AUDIO_FILE" \
-            --model tiny \
+            --model base \
+            --language es \
             --task transcribe \
             --output_dir video_processing \
             --output_format txt \
@@ -115,6 +116,8 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
+          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
         run: |
           QUERY="$(cat jarvis_query.txt)"
           python jarvis.py "$QUERY"
