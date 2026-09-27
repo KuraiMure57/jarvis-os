@@ -65,11 +65,10 @@ jobs:
             exit 1
           fi
 
-          echo "Iniciando transcripción con Whisper base en español..."
+          echo "Iniciando transcripción con Whisper base..."
 
           whisper "$AUDIO_FILE" \
             --model base \
-            --language es \
             --task transcribe \
             --output_dir video_processing \
             --output_format txt \
