@@ -178,7 +178,7 @@ def compress_prompt(prompt):
 # ============================================================
 
 def get_airtable_url():
-    return  f"https://airtable.com{AIRTABLE_BASE_ID}/Table%201"
+    return f"https://api.airtable.com/v0/{AIRTABLE_BASE_ID}/Table%201"
 
 
 def get_airtable_headers():
