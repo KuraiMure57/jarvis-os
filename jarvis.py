@@ -1,6 +1,9 @@
 import os
 import re
 import sys
+import json
+import urllib.request
+import urllib.error
 
 from dotenv import load_dotenv
 import google.genai as genai
@@ -12,6 +15,9 @@ load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+
+AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv("AIRTABLE_PERSONAL_ACCESS_TOKEN")
+AIRTABLE_BASE_ID = os.getenv("AIRTABLE_BASE_ID")
 
 GEMINI_MODEL = "gemini-3.8-flash"
 OPENROUTER_MODEL = "meta-llama/llama-3-8b-instruct:free"
@@ -43,10 +49,8 @@ def compress_prompt(prompt):
 
     original_length = len(prompt)
 
-    # Normalizar saltos de línea.
     prompt = prompt.replace("\r\n", "\n").replace("\r", "\n")
 
-    # Detectar bloques de código delimitados por ```
     parts = re.split(r"(```.*?```)", prompt, flags=re.DOTALL)
 
     compressed_parts = []
@@ -71,20 +75,15 @@ def compress_prompt(prompt):
                 for line in code_lines:
                     stripped = line.strip()
 
-                    # Eliminar líneas completamente vacías.
                     if not stripped:
                         continue
 
-                    # Eliminar comentarios completos de Python.
                     if stripped.startswith("#"):
                         continue
 
-                    # Eliminar comentarios completos de JavaScript,
-                    # TypeScript, Java, C, C++, etc.
                     if stripped.startswith("//"):
                         continue
 
-                    # Eliminar espacios finales.
                     cleaned_code.append(line.rstrip())
 
                 compressed_parts.append(
@@ -103,21 +102,20 @@ def compress_prompt(prompt):
         # ----------------------------------------------------
 
         else:
-            # Convertir múltiples espacios/tabs en un único espacio.
             part = re.sub(r"[ \t]+", " ", part)
 
-            # Eliminar líneas vacías consecutivas.
-            part = re.sub(r"\n[ \t]*\n+", "\n", part)
+            part = re.sub(
+                r"\n[ \t]*\n+",
+                "\n",
+                part
+            )
 
             compressed_parts.append(part)
 
     compressed = "".join(compressed_parts)
 
-    # Limpiar espacios innecesarios al principio y final.
     compressed = compressed.strip()
 
-    # Eliminar saltos de línea vacíos que puedan haber quedado
-    # alrededor de los bloques de código.
     compressed = re.sub(
         r"\n[ \t]*\n[ \t]*\n+",
         "\n\n",
@@ -125,10 +123,6 @@ def compress_prompt(prompt):
     )
 
     compressed_length = len(compressed)
-
-    # --------------------------------------------------------
-    # CALCULAR AHORRO
-    # --------------------------------------------------------
 
     if original_length > 0:
         saved_characters = original_length - compressed_length
@@ -196,7 +190,8 @@ def ask_openrouter(prompt):
 
 def ask_jarvis(prompt):
     try:
-        return ask_gemini(prompt)
+        response = ask_gemini(prompt)
+        return response, "Gemini"
 
     except Exception as error:
         print(
@@ -204,7 +199,115 @@ def ask_jarvis(prompt):
             f"a OpenRouter. Detalle: {error}"
         )
 
-        return ask_openrouter(prompt)
+        response = ask_openrouter(prompt)
+        return response, "Llama (OpenRouter)"
+
+
+def save_to_airtable(consulta, respuesta, proveedor):
+    """
+    Guarda la consulta, respuesta y proveedor utilizado en Airtable.
+
+    Utiliza únicamente urllib.request de la biblioteca estándar
+    de Python, por lo que no requiere ninguna dependencia adicional.
+
+    La tabla utilizada por defecto se llama "Jarvis".
+    """
+
+    if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
+        print(
+            "[Aviso Airtable] Falta "
+            "AIRTABLE_PERSONAL_ACCESS_TOKEN. "
+            "No se guardará la conversación."
+        )
+        return
+
+    if not AIRTABLE_BASE_ID:
+        print(
+            "[Aviso Airtable] Falta AIRTABLE_BASE_ID. "
+            "No se guardará la conversación."
+        )
+        return
+
+    airtable_table = "Jarvis"
+
+    url = (
+        f"https://api.airtable.com/v0/"
+        f"{AIRTABLE_BASE_ID}/"
+        f"{urllib.parse.quote(airtable_table, safe='')}"
+    )
+
+    payload = {
+        "records": [
+            {
+                "fields": {
+                    "Consulta": consulta,
+                    "Respuesta": respuesta,
+                    "Proveedor": proveedor
+                }
+            }
+        ]
+    }
+
+    data = json.dumps(payload).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=data,
+        method="POST"
+    )
+
+    request.add_header(
+        "Authorization",
+        f"Bearer {AIRTABLE_PERSONAL_ACCESS_TOKEN}"
+    )
+
+    request.add_header(
+        "Content-Type",
+        "application/json"
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=30
+        ) as response:
+
+            status_code = response.getcode()
+
+            if status_code < 200 or status_code >= 300:
+                raise RuntimeError(
+                    f"Airtable respondió con HTTP {status_code}."
+                )
+
+        print(
+            "[Airtable] Conversación guardada correctamente."
+        )
+
+    except urllib.error.HTTPError as error:
+        try:
+            error_body = error.read().decode(
+                "utf-8",
+                errors="replace"
+            )
+        except Exception:
+            error_body = str(error)
+
+        print(
+            "[Aviso Airtable] Error HTTP "
+            f"{error.code}: {error_body}"
+        )
+
+    except urllib.error.URLError as error:
+        print(
+            "[Aviso Airtable] Error de conexión: "
+            f"{error}"
+        )
+
+    except Exception as error:
+        print(
+            "[Aviso Airtable] No se pudo guardar "
+            f"la conversación: {error}"
+        )
 
 
 def main():
@@ -213,8 +316,7 @@ def main():
     # GitHub Actions proporciona la consulta como argumento:
     # python jarvis.py "${{ github.event.inputs.consulta }}"
     #
-    # Si existe un argumento, se utiliza directamente.
-    # No se ejecuta input(), evitando EOFError en GitHub Actions.
+    # No se utiliza input(), evitando EOFError en GitHub Actions.
 
     if len(sys.argv) > 1:
         prompt = " ".join(sys.argv[1:]).strip()
@@ -239,7 +341,10 @@ def main():
     prompt = compress_prompt(prompt)
 
     if not prompt:
-        print("ERROR: La consulta quedó vacía después de la compresión.")
+        print(
+            "ERROR: La consulta quedó vacía "
+            "después de la compresión."
+        )
         return
 
     # --------------------------------------------------------
@@ -247,9 +352,19 @@ def main():
     # --------------------------------------------------------
 
     try:
-        response = ask_jarvis(prompt)
+        response, proveedor = ask_jarvis(prompt)
 
         print(f"\nJarvis:\n{response}")
+
+        # ----------------------------------------------------
+        # AIRTABLE - GUARDAR CONVERSACIÓN
+        # ----------------------------------------------------
+
+        save_to_airtable(
+            consulta=prompt,
+            respuesta=response,
+            proveedor=proveedor
+        )
 
     except Exception as error:
         print(
