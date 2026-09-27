@@ -8,6 +8,11 @@ on:
         required: true
         type: string
 
+      url_video:
+        description: "Enlace opcional de YouTube o Twitch"
+        required: false
+        type: string
+
 jobs:
   run-jarvis:
     runs-on: ubuntu-latest
@@ -21,14 +26,95 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install Jarvis dependencies
         run: |
           python -m pip install --upgrade pip
           pip install google-genai openai python-dotenv
+
+      - name: Install video processing tools
+        if: ${{ github.event.inputs.url_video != '' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install --upgrade yt-dlp openai-whisper
+
+      - name: Download audio and transcribe video
+        if: ${{ github.event.inputs.url_video != '' }}
+        env:
+          VIDEO_URL: ${{ github.event.inputs.url_video }}
+        run: |
+          set -e
+
+          mkdir -p video_processing
+
+          echo "Descargando únicamente el audio del vídeo..."
+
+          yt-dlp \
+            --no-playlist \
+            --extract-audio \
+            --audio-format mp3 \
+            --audio-quality 96K \
+            --format "bestaudio/best" \
+            --output "video_processing/audio.%(ext)s" \
+            "$VIDEO_URL"
+
+          AUDIO_FILE="video_processing/audio.mp3"
+
+          if [ ! -f "$AUDIO_FILE" ]; then
+            echo "ERROR: No se encontró el archivo de audio descargado."
+            exit 1
+          fi
+
+          echo "Iniciando transcripción rápida con Whisper tiny..."
+
+          whisper "$AUDIO_FILE" \
+            --model tiny \
+            --task transcribe \
+            --output_dir video_processing \
+            --output_format txt \
+            --fp16 False
+
+          TRANSCRIPT_FILE="video_processing/audio.txt"
+
+          if [ ! -f "$TRANSCRIPT_FILE" ]; then
+            echo "ERROR: Whisper no generó la transcripción."
+            exit 1
+          fi
+
+          echo "Transcripción generada correctamente."
+
+          {
+            echo "CONTENIDO TRANSCRITO DEL VÍDEO:"
+            echo ""
+            cat "$TRANSCRIPT_FILE"
+            echo ""
+            echo "FIN DE LA TRANSCRIPCIÓN."
+          } > video_processing/transcript_context.txt
+
+          echo "TRANSCRIPT_FILE=video_processing/transcript_context.txt" >> "$GITHUB_ENV"
+
+          rm -f "$AUDIO_FILE"
+
+      - name: Prepare Jarvis query
+        env:
+          USER_QUERY: ${{ github.event.inputs.consulta }}
+          TRANSCRIPT_FILE: ${{ env.TRANSCRIPT_FILE }}
+        run: |
+          if [ -n "$TRANSCRIPT_FILE" ] && [ -f "$TRANSCRIPT_FILE" ]; then
+            {
+              cat "$TRANSCRIPT_FILE"
+              echo ""
+              echo "ORDEN DEL USUARIO:"
+              echo "$USER_QUERY"
+            } > jarvis_query.txt
+          else
+            printf '%s\n' "$USER_QUERY" > jarvis_query.txt
+          fi
 
       - name: Run Jarvis
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          python jarvis.py "${{ github.event.inputs.consulta }}"
+          QUERY="$(cat jarvis_query.txt)"
+          python jarvis.py "$QUERY"
