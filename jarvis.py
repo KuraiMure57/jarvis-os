@@ -26,7 +26,7 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 
 
 GEMINI_MODEL = "gemini-3.8-flash"
-OPENROUTER_MODEL = "qwen/qwen-2.5-72b-instruct:free"
+OPENROUTER_MODEL = "deepseek/deepseek-chat:free"
 
 MAX_TOKENS = 4096
 MEMORY_MAX_CHARS = 2000
