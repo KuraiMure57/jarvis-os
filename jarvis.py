@@ -36,13 +36,13 @@ TELEGRAM_CHAT_ID = os.getenv(
 )
 
 GEMINI_MODEL = "gemini-3.8-flash"
-OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
+OPENROUTER_MODEL = "google/gemini-2.5-flash:free"
 
 MAX_TOKENS = 1024
 MEMORY_MAX_CHARS = 2000
 MEMORY_MAX_OUTPUT_TOKENS = 256
 
-AIRTABLE_TABLE = "Jarvis"
+AIRTABLE_TABLE = "Table 1"
 
 TELEGRAM_POLL_TIMEOUT = 30
 TELEGRAM_REQUEST_TIMEOUT = 60
@@ -175,14 +175,14 @@ def compress_prompt(prompt):
 
 
 # ============================================================
-# AIRTABLE — CONFIGURACIÓN
+# AIRTABLE — URL DE LA TABLA
 # ============================================================
 
 def get_airtable_url():
     return (
-        f"https://api.airtable.com/v0/"
-        f"{AIRTABLE_BASE_ID}/"
-        f"{urllib.parse.quote(AIRTABLE_TABLE)}"
+        f"https://airtable.com"
+        f"{AIRTABLE_BASE_ID}"
+        f"/Table%201"
     )
 
 
@@ -197,7 +197,7 @@ def get_airtable_headers():
 
 
 # ============================================================
-# AIRTABLE — LECTURA DEL HISTORIAL
+# AIRTABLE — LECTURA
 # ============================================================
 
 def get_airtable_history():
@@ -208,12 +208,6 @@ def get_airtable_history():
         return []
 
     url = get_airtable_url()
-
-    params = urllib.parse.urlencode({
-        "pageSize": 10
-    })
-
-    url = f"{url}?{params}"
 
     request = urllib.request.Request(
         url,
@@ -232,10 +226,16 @@ def get_airtable_history():
 
         data = json.loads(raw_data)
 
-        return data.get(
-            "records",
-            []
-        )
+        if isinstance(data, dict):
+            return data.get(
+                "records",
+                []
+            )
+
+        if isinstance(data, list):
+            return data
+
+        return []
 
     except urllib.error.HTTPError as exc:
         error_body = exc.read().decode(
@@ -260,22 +260,22 @@ def get_airtable_history():
 
 
 # ============================================================
-# AIRTABLE — EXTRACCIÓN COMPATIBLE DE CAMPOS
+# AIRTABLE — CAMPOS
 # ============================================================
 
 def get_airtable_field(
     fields,
     field_name
 ):
-    if field_name in fields:
-        return fields.get(field_name)
+    possible_names = [
+        field_name,
+        field_name.capitalize(),
+        field_name.title(),
+    ]
 
-    capitalized_name = field_name.capitalize()
-
-    if capitalized_name in fields:
-        return fields.get(
-            capitalized_name
-        )
+    for name in possible_names:
+        if name in fields:
+            return fields.get(name)
 
     return ""
 
@@ -300,24 +300,21 @@ def condense_history(history_records):
             get_airtable_field(
                 fields,
                 "consulta"
-            )
-            or ""
+            ) or ""
         ).strip()
 
         respuesta = str(
             get_airtable_field(
                 fields,
                 "respuesta"
-            )
-            or ""
+            ) or ""
         ).strip()
 
         proveedor = str(
             get_airtable_field(
                 fields,
                 "proveedor"
-            )
-            or ""
+            ) or ""
         ).strip()
 
         if not consulta and not respuesta:
@@ -360,25 +357,23 @@ def condense_history(history_records):
             }
         )
 
-        condensed = ""
-
         if response and response.text:
             condensed = response.text.strip()
 
-        if condensed:
-            return condensed
+            if condensed:
+                return condensed
 
     except Exception as exc:
         print(
             "WARNING: No se pudo condensar "
-            f"la memoria con Gemini: {exc}"
+            f"la memoria: {exc}"
         )
 
     return history[-MEMORY_MAX_CHARS:]
 
 
 # ============================================================
-# CONSTRUCCIÓN DEL PROMPT CON MEMORIA
+# PROMPT CON MEMORIA
 # ============================================================
 
 def build_prompt_with_memory(
@@ -490,9 +485,11 @@ def ask_jarvis(prompt):
         print(
             "WARNING: Gemini falló."
         )
+
         print(
             f"Detalle Gemini: {gemini_error}"
         )
+
         print(
             "Jarvis: activando fallback "
             f"OpenRouter ({OPENROUTER_MODEL})..."
@@ -505,7 +502,7 @@ def ask_jarvis(prompt):
 
             return (
                 response,
-                "Llama 3.3 70B (OpenRouter)"
+                "Gemini 2.5 Flash (OpenRouter)"
             )
 
         except Exception as openrouter_error:
@@ -570,8 +567,7 @@ def save_to_airtable(
             response.read()
 
         print(
-            "Airtable: registro guardado "
-            "correctamente."
+            "Airtable: registro guardado correctamente."
         )
 
         return True
@@ -599,7 +595,7 @@ def save_to_airtable(
 
 
 # ============================================================
-# PROCESAMIENTO CENTRAL DE JARVIS
+# PROCESAMIENTO CENTRAL
 # ============================================================
 
 def process_jarvis_query(consulta):
@@ -729,7 +725,7 @@ def telegram_api_call(
 
 
 # ============================================================
-# TELEGRAM — ENVÍO DE MENSAJES
+# TELEGRAM — ENVÍO
 # ============================================================
 
 def telegram_send_message(
@@ -761,7 +757,7 @@ def telegram_send_message(
 
 
 # ============================================================
-# TELEGRAM — PROCESAMIENTO DE MENSAJES
+# TELEGRAM — MENSAJES
 # ============================================================
 
 def process_telegram_message(
@@ -811,9 +807,7 @@ def process_telegram_message(
     if not text:
         return
 
-    if text.startswith(
-        "/start"
-    ):
+    if text.startswith("/start"):
         telegram_send_message(
             chat_id,
             (
@@ -825,9 +819,7 @@ def process_telegram_message(
         )
         return
 
-    if text.startswith(
-        "/help"
-    ):
+    if text.startswith("/help"):
         telegram_send_message(
             chat_id,
             (
@@ -906,7 +898,7 @@ def process_telegram_message(
 
 
 # ============================================================
-# TELEGRAM — POLLING CONTINUO
+# TELEGRAM — POLLING
 # ============================================================
 
 def run_telegram_bot():
@@ -933,13 +925,9 @@ def run_telegram_bot():
     )
 
     if bot_info:
-        username = bot_info.get(
-            "username",
-            "desconocido"
-        )
-
         print(
-            f"Bot conectado: @{username}"
+            "Bot conectado: "
+            f"@{bot_info.get('username', 'desconocido')}"
         )
 
     offset = None
