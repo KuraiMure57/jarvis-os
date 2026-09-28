@@ -12,7 +12,7 @@ from openai import OpenAI
 
 
 # ============================================================
-# CONFIGURACIÓN
+# CONFIGURACIÓN GENERAL
 # ============================================================
 
 GEMINI_MODEL = "gemini-3.8-flash"
@@ -62,28 +62,26 @@ TELEGRAM_CHAT_ID = os.getenv(
 # ============================================================
 
 def validate_environment(require_telegram=False):
-    missing = []
-
-    if not GEMINI_API_KEY:
-        missing.append("GEMINI_API_KEY")
-
-    if not OPENROUTER_API_KEY:
-        missing.append("OPENROUTER_API_KEY")
-
-    if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
-        missing.append(
-            "AIRTABLE_PERSONAL_ACCESS_TOKEN"
-        )
-
-    if not AIRTABLE_BASE_ID:
-        missing.append("AIRTABLE_BASE_ID")
+    required = {
+        "GEMINI_API_KEY": GEMINI_API_KEY,
+        "OPENROUTER_API_KEY": OPENROUTER_API_KEY,
+        "AIRTABLE_PERSONAL_ACCESS_TOKEN": AIRTABLE_PERSONAL_ACCESS_TOKEN,
+        "AIRTABLE_BASE_ID": AIRTABLE_BASE_ID,
+    }
 
     if require_telegram:
-        if not TELEGRAM_BOT_TOKEN:
-            missing.append("TELEGRAM_BOT_TOKEN")
+        required.update(
+            {
+                "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
+                "TELEGRAM_CHAT_ID": TELEGRAM_CHAT_ID,
+            }
+        )
 
-        if not TELEGRAM_CHAT_ID:
-            missing.append("TELEGRAM_CHAT_ID")
+    missing = [
+        name
+        for name, value in required.items()
+        if not value
+    ]
 
     if missing:
         raise RuntimeError(
@@ -97,45 +95,23 @@ def validate_environment(require_telegram=False):
 # ============================================================
 
 def compress_prompt(prompt):
+    prompt = str(prompt).strip()
+
     if not prompt:
         return ""
 
-    original_length = len(prompt)
+    max_chars = 12000
 
-    text = str(prompt).strip()
+    if len(prompt) <= max_chars:
+        return prompt
 
-    text = re.sub(
-        r"\s+",
-        " ",
-        text
+    half = max_chars // 2
+
+    return (
+        prompt[:half]
+        + "\n\n[CONTENIDO INTERMEDIO COMPRIMIDO POR HEADROOM]\n\n"
+        + prompt[-half:]
     )
-
-    text = re.sub(
-        r"\n{3,}",
-        "\n\n",
-        text
-    )
-
-    text = text.strip()
-
-    compressed_length = len(text)
-
-    reduction = original_length - compressed_length
-
-    percentage = (
-        (reduction / original_length) * 100
-        if original_length
-        else 0
-    )
-
-    print(
-        "🗜️ Prompt comprimido: "
-        f"{original_length} → "
-        f"{compressed_length} caracteres "
-        f"(-{reduction}, {percentage:.1f}%)"
-    )
-
-    return text
 
 
 # ============================================================
@@ -173,9 +149,10 @@ def get_airtable_history():
             request,
             timeout=30,
         ) as response:
-            data = json.loads(
-                response.read().decode("utf-8")
-            )
+            data = response.read().decode("utf-8")
+            payload = json.loads(data)
+
+        return payload.get("records", [])
 
     except urllib.error.HTTPError as error:
         body = error.read().decode(
@@ -184,36 +161,24 @@ def get_airtable_history():
         )
 
         raise RuntimeError(
-            "Error HTTP de Airtable al recuperar "
-            f"memoria: {error.code} - {body}"
+            "Error HTTP de Airtable "
+            f"({error.code}): {body}"
         ) from error
 
     except urllib.error.URLError as error:
         raise RuntimeError(
-            "Error de conexión con Airtable al "
-            f"recuperar memoria: {error}"
+            f"Error de conexión con Airtable: {error}"
         ) from error
-
-    records = data.get("records", [])
-
-    print(
-        f"📚 Registros recuperados: {len(records)}"
-    )
-
-    return records
 
 
 def get_airtable_field(fields, field_name):
-    value = fields.get(field_name)
+    if not isinstance(fields, dict):
+        return ""
+
+    value = fields.get(field_name, "")
 
     if value is None:
         return ""
-
-    if isinstance(value, list):
-        return ", ".join(
-            str(item)
-            for item in value
-        )
 
     return str(value)
 
@@ -223,9 +188,6 @@ def get_airtable_field(fields, field_name):
 # ============================================================
 
 def normalize_assistant_name(name):
-    if not name:
-        return None
-
     name = str(name).strip()
 
     name = re.sub(
@@ -235,50 +197,33 @@ def normalize_assistant_name(name):
     )
 
     name = name.strip(
-        " \t\r\n.,;:!?\"'“”‘’()[]{}"
+        " \t\r\n.,!?¡¿:\"'`"
     )
 
     if not name:
-        return None
+        return DEFAULT_ASSISTANT_NAME
 
-    if len(name) > 40:
-        return None
-
-    if not re.fullmatch(
-        r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 _-]*",
-        name,
-    ):
-        return None
-
-    return name
+    return name[:80]
 
 
 def detect_name_change(prompt):
-    if not prompt:
-        return None
-
-    text = str(prompt).strip()
-
     patterns = [
-        r"\bcambia\s+tu\s+nombre\s+a\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 _-]{0,39}?)(?:\s*[.!?,;:]|$)",
-        r"\bahora\s+te\s+llamas\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 _-]{0,39}?)(?:\s*[.!?,;:]|$)",
-        r"\bll[aá]mate\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 _-]{0,39}?)(?:\s*[.!?,;:]|$)",
+        r"^\s*cambia\s+tu\s+nombre\s+a\s+(.+?)\s*$",
+        r"^\s*ahora\s+te\s+llamas\s+(.+?)\s*$",
+        r"^\s*ll[aá]mate\s+(.+?)\s*$",
     ]
 
     for pattern in patterns:
-        match = re.search(
+        match = re.match(
             pattern,
-            text,
+            str(prompt),
             flags=re.IGNORECASE,
         )
 
         if match:
-            candidate = normalize_assistant_name(
+            return normalize_assistant_name(
                 match.group(1)
             )
-
-            if candidate:
-                return candidate
 
     return None
 
@@ -294,34 +239,31 @@ def get_latest_assistant_name(history):
             "consulta",
         )
 
-        respuesta = get_airtable_field(
-            fields,
-            "respuesta",
-        )
-
-        if consulta.strip() == IDENTITY_DIRECTIVE_MARKER:
-            candidate = normalize_assistant_name(
-                respuesta
+        if consulta == IDENTITY_DIRECTIVE_MARKER:
+            candidate = get_airtable_field(
+                fields,
+                "respuesta",
             )
 
             if candidate:
-                latest_name = candidate
+                latest_name = normalize_assistant_name(
+                    candidate
+                )
 
     return latest_name
 
 
 def build_system_prompt(assistant_name):
-    assistant_name = (
-        normalize_assistant_name(assistant_name)
-        or DEFAULT_ASSISTANT_NAME
+    assistant_name = normalize_assistant_name(
+        assistant_name
     )
 
     return (
-        f'Tu nombre oficial es {assistant_name}. '
-        f'Eres el núcleo inteligente de {assistant_name} OS. '
-        "Nunca te llames Jarvis ni saludes de forma decorativa, "
-        "ve directo al grano y mantén esta identidad en todas "
-        "tus respuestas."
+        f"Tu nombre oficial es {assistant_name}. "
+        f"Eres el núcleo inteligente de Kurara OS. "
+        f"Nunca te llames Jarvis ni saludes de forma "
+        f"decorativa, ve directo al grano y mantén "
+        f"esta identidad en todas tus respuestas."
     )
 
 
@@ -329,9 +271,6 @@ def save_identity_directive(assistant_name):
     assistant_name = normalize_assistant_name(
         assistant_name
     )
-
-    if not assistant_name:
-        return
 
     url = get_airtable_url()
     headers = get_airtable_headers()
@@ -360,11 +299,6 @@ def save_identity_directive(assistant_name):
         ) as response:
             response.read()
 
-        print(
-            "🧠 Identidad actualizada: "
-            f"{assistant_name}"
-        )
-
     except urllib.error.HTTPError as error:
         body = error.read().decode(
             "utf-8",
@@ -372,26 +306,26 @@ def save_identity_directive(assistant_name):
         )
 
         raise RuntimeError(
-            "Error HTTP de Airtable al guardar "
-            f"la identidad: {error.code} - {body}"
+            "Error HTTP guardando identidad en Airtable "
+            f"({error.code}): {body}"
         ) from error
 
     except urllib.error.URLError as error:
         raise RuntimeError(
-            "Error de conexión con Airtable al "
-            f"guardar la identidad: {error}"
+            "Error de conexión guardando identidad "
+            f"en Airtable: {error}"
         ) from error
 
 
 # ============================================================
-# CONDENSACIÓN DE MEMORIA
+# MEMORIA
 # ============================================================
 
 def condense_history(history):
     if not history:
         return ""
 
-    relevant_entries = []
+    relevant_records = []
 
     for record in history:
         fields = record.get("fields", {})
@@ -411,13 +345,13 @@ def condense_history(history):
             "proveedor",
         )
 
-        if consulta == IDENTITY_DIRECTIVE_MARKER:
+        if (
+            not consulta
+            or consulta == IDENTITY_DIRECTIVE_MARKER
+        ):
             continue
 
-        if not consulta and not respuesta:
-            continue
-
-        relevant_entries.append(
+        relevant_records.append(
             {
                 "consulta": consulta,
                 "respuesta": respuesta,
@@ -425,97 +359,68 @@ def condense_history(history):
             }
         )
 
-    if not relevant_entries:
+    if not relevant_records:
         return ""
 
-    memory_parts = []
+    recent = relevant_records[-20:]
 
-    for entry in relevant_entries:
-        consulta = entry["consulta"]
-        respuesta = entry["respuesta"]
+    parts = []
 
-        memory_parts.append(
-            f"Usuario: {consulta}\n"
-            f"Asistente: {respuesta}"
+    for item in recent:
+        consulta = item["consulta"]
+        respuesta = item["respuesta"]
+
+        parts.append(
+            "Usuario: "
+            + consulta
+            + "\n"
+            "Kurara OS: "
+            + respuesta
         )
 
-    memory = "\n\n".join(memory_parts)
+    memory = "\n\n".join(parts)
 
     if len(memory) <= MEMORY_MAX_CHARS:
         return memory
 
-    print(
-        "🧠 Memoria excede el límite de "
-        f"{MEMORY_MAX_CHARS} caracteres."
-    )
+    return memory[-MEMORY_MAX_CHARS:]
 
-    try:
-        memory_prompt = (
-            "Condensa la siguiente memoria de "
-            "conversación conservando únicamente "
-            "la información útil para responder "
-            "consultas futuras. "
-            "No inventes información.\n\n"
-            f"{memory}"
-        )
-
-        compressed_memory = ask_gemini(
-            memory_prompt,
-            system_prompt=(
-                "Condensa memoria de forma precisa, "
-                "sin inventar datos y manteniendo "
-                "preferencias y contexto importantes."
-            ),
-        )
-
-        if compressed_memory:
-            return compressed_memory[
-                :MEMORY_MAX_CHARS
-            ]
-
-    except Exception as error:
-        print(
-            "⚠️ No se pudo condensar la memoria: "
-            f"{error}"
-        )
-
-    return memory[
-        -MEMORY_MAX_CHARS:
-    ]
-
-
-# ============================================================
-# CONSTRUCCIÓN DEL PROMPT
-# ============================================================
 
 def build_prompt_with_memory(
     consulta,
     memory,
     system_prompt=None,
 ):
-    if system_prompt is None:
-        system_prompt = build_system_prompt(
-            DEFAULT_ASSISTANT_NAME
+    sections = []
+
+    if system_prompt:
+        sections.append(
+            "DIRECTIVA DEL SISTEMA:\n"
+            + system_prompt
         )
 
-    parts = [
-        system_prompt,
-        "",
-        "Memoria relevante:",
-        memory if memory else "(sin memoria relevante)",
-        "",
-        "Consulta actual del usuario:",
-        consulta,
-    ]
+    if memory:
+        sections.append(
+            "MEMORIA RELEVANTE:\n"
+            + memory
+        )
 
-    return "\n".join(parts)
+    sections.append(
+        "CONSULTA ACTUAL:\n"
+        + str(consulta)
+    )
+
+    return "\n\n".join(sections)
 
 
 # ============================================================
 # GEMINI
 # ============================================================
 
-def ask_gemini(prompt, system_prompt=None):
+def ask_gemini(
+    prompt,
+    system_prompt=None,
+):
     client = genai.Client(
         api_key=GEMINI_API_KEY
     )
@@ -607,68 +512,54 @@ def ask_openrouter(
 
 
 # ============================================================
-# ROUTER DE MODELOS
+# ROUTER DE PROVEEDORES
 # ============================================================
 
 def ask_jarvis(
     prompt,
     system_prompt=None,
 ):
-    print(
-        "🤖 Intentando responder con Gemini..."
-    )
-
     gemini_error = None
 
     try:
-        return (
-            ask_gemini(
-                prompt,
-                system_prompt=system_prompt,
-            ),
-            "Gemini",
+        response = ask_gemini(
+            prompt,
+            system_prompt=system_prompt,
         )
+
+        return response, "gemini"
 
     except Exception as error:
         gemini_error = error
 
         print(
-            "⚠️ Gemini falló: "
-            f"{error}"
+            "[Kurara OS] Gemini falló. "
+            "Activando fallback OpenRouter..."
         )
-
-    print(
-        "🔄 Intentando fallback mediante OpenRouter..."
-    )
-
-    openrouter_error = None
-
-    try:
-        return (
-            ask_openrouter(
-                prompt,
-                system_prompt=system_prompt,
-            ),
-            "OpenRouter",
-        )
-
-    except Exception as error:
-        openrouter_error = error
 
         print(
-            "⚠️ OpenRouter falló: "
-            f"{error}"
+            "[Kurara OS] Error Gemini:",
+            repr(error),
         )
 
-    raise RuntimeError(
-        "Fallaron ambos proveedores.\n\n"
-        f"Gemini: {gemini_error}\n"
-        f"OpenRouter: {openrouter_error}"
-    )
+    try:
+        response = ask_openrouter(
+            prompt,
+            system_prompt=system_prompt,
+        )
+
+        return response, "openrouter"
+
+    except Exception as openrouter_error:
+        raise RuntimeError(
+            "Fallaron ambos proveedores.\n\n"
+            f"Gemini: {gemini_error}\n"
+            f"OpenRouter: {openrouter_error}"
+        ) from openrouter_error
 
 
 # ============================================================
-# GUARDADO EN AIRTABLE
+# PERSISTENCIA DE CONSULTAS
 # ============================================================
 
 def save_to_airtable(
@@ -687,9 +578,7 @@ def save_to_airtable(
         }
     }
 
-    data = json.dumps(payload).encode(
-        "utf-8"
-    )
+    data = json.dumps(payload).encode("utf-8")
 
     request = urllib.request.Request(
         url,
@@ -705,10 +594,6 @@ def save_to_airtable(
         ) as response:
             response.read()
 
-        print(
-            "💾 Respuesta guardada en Airtable."
-        )
-
     except urllib.error.HTTPError as error:
         body = error.read().decode(
             "utf-8",
@@ -716,110 +601,55 @@ def save_to_airtable(
         )
 
         raise RuntimeError(
-            "Error HTTP de Airtable al guardar "
-            f"la respuesta: {error.code} - {body}"
+            "Error HTTP guardando en Airtable "
+            f"({error.code}): {body}"
         ) from error
 
     except urllib.error.URLError as error:
         raise RuntimeError(
-            "Error de conexión con Airtable al "
-            f"guardar la respuesta: {error}"
+            "Error de conexión guardando en Airtable: "
+            f"{error}"
         ) from error
 
 
 # ============================================================
-# PROCESAMIENTO PRINCIPAL
+# PROCESAMIENTO PRINCIPAL DE KURARA OS
 # ============================================================
 
 def process_jarvis_query(consulta):
-    # ========================================================
-    # SYSTEM PROMPT OBLIGATORIO
-    # ========================================================
+    consulta = str(consulta).strip()
 
-    assistant_name = DEFAULT_ASSISTANT_NAME
+    if not consulta:
+        raise ValueError(
+            "La consulta no puede estar vacía."
+        )
 
-    system_prompt = build_system_prompt(
-        assistant_name
+    history = get_airtable_history()
+
+    assistant_name = get_latest_assistant_name(
+        history
     )
-
-    # ========================================================
-    # DETECCIÓN DE CAMBIO DE IDENTIDAD
-    # ========================================================
 
     requested_name = detect_name_change(
         consulta
     )
 
-    # ========================================================
-    # MEMORIA DE AIRTABLE
-    # ========================================================
-
-    print(
-        "📚 Recuperando memoria de Airtable..."
-    )
-
-    history = get_airtable_history()
-
-    stored_name = get_latest_assistant_name(
-        history
-    )
-
-    if stored_name:
-        assistant_name = stored_name
-
-    # ========================================================
-    # ACTUALIZACIÓN DINÁMICA DE IDENTIDAD
-    # ========================================================
-
     if requested_name:
         assistant_name = requested_name
-
-        system_prompt = build_system_prompt(
-            assistant_name
-        )
 
         save_identity_directive(
             assistant_name
         )
 
-        history.append(
-            {
-                "fields": {
-                    "consulta": (
-                        IDENTITY_DIRECTIVE_MARKER
-                    ),
-                    "respuesta": assistant_name,
-                    "proveedor": "system",
-                }
-            }
-        )
+        history = get_airtable_history()
 
-        print(
-            "🔄 Nueva identidad establecida: "
-            f"{assistant_name}"
-        )
-
-    else:
-        system_prompt = build_system_prompt(
-            assistant_name
-        )
-
-    # ========================================================
-    # MEMORIA
-    # ========================================================
+    system_prompt = build_system_prompt(
+        assistant_name
+    )
 
     memory = condense_history(
         history
     )
-
-    print(
-        "🧠 Memoria disponible: "
-        f"{len(memory)} caracteres."
-    )
-
-    # ========================================================
-    # PROMPT FINAL
-    # ========================================================
 
     prompt = build_prompt_with_memory(
         consulta,
@@ -831,22 +661,10 @@ def process_jarvis_query(consulta):
         prompt
     )
 
-    # ========================================================
-    # CONSULTA A LOS PROVEEDORES
-    # ========================================================
-
-    print(
-        "🧠 Consultando proveedores LLM..."
-    )
-
     respuesta, proveedor = ask_jarvis(
         prompt,
         system_prompt=system_prompt,
     )
-
-    # ========================================================
-    # PERSISTENCIA
-    # ========================================================
 
     save_to_airtable(
         consulta,
@@ -854,7 +672,7 @@ def process_jarvis_query(consulta):
         proveedor,
     )
 
-    return respuesta, proveedor
+    return respuesta
 
 
 # ============================================================
@@ -865,15 +683,15 @@ def telegram_api_call(
     method,
     payload=None,
 ):
-    if not TELEGRAM_BOT_TOKEN:
-        raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN no está configurado."
-        )
+    validate_environment(
+        require_telegram=True
+    )
 
     url = (
-        f"{TELEGRAM_API_URL}"
-        f"{TELEGRAM_BOT_TOKEN}/"
-        f"{method}"
+        TELEGRAM_API_URL
+        + TELEGRAM_BOT_TOKEN
+        + "/"
+        + method
     )
 
     payload = payload or {}
@@ -902,6 +720,14 @@ def telegram_api_call(
 
         result = json.loads(raw)
 
+        if not result.get("ok"):
+            raise RuntimeError(
+                "Telegram API devolvió un error: "
+                + raw
+            )
+
+        return result.get("result")
+
     except urllib.error.HTTPError as error:
         body = error.read().decode(
             "utf-8",
@@ -909,8 +735,8 @@ def telegram_api_call(
         )
 
         raise RuntimeError(
-            "Error HTTP de Telegram: "
-            f"{error.code} - {body}"
+            "Error HTTP de Telegram "
+            f"({error.code}): {body}"
         ) from error
 
     except urllib.error.URLError as error:
@@ -919,124 +745,231 @@ def telegram_api_call(
             f"{error}"
         ) from error
 
-    if not result.get("ok"):
-        raise RuntimeError(
-            "Telegram API devolvió un error: "
-            f"{result}"
-        )
-
-    return result.get("result")
-
 
 def telegram_send_message(
     chat_id,
     text,
 ):
-    if not text:
-        return
-
-    text = str(text)
-
-    max_length = 4000
-
-    chunks = [
-        text[index:index + max_length]
-        for index in range(
-            0,
-            len(text),
-            max_length,
-        )
-    ]
-
-    for chunk in chunks:
-        telegram_api_call(
-            "sendMessage",
-            {
-                "chat_id": chat_id,
-                "text": chunk,
-            },
-        )
+    return telegram_api_call(
+        "sendMessage",
+        {
+            "chat_id": chat_id,
+            "text": str(text),
+        },
+    )
 
 
 # ============================================================
-# PROCESAMIENTO DE MENSAJES TELEGRAM
+# COMANDOS NATIVOS DE KURARA OS
+# ============================================================
+
+def telegram_help_message():
+    return (
+        "╔══════════════════════════════╗\n"
+        "║        KURARA OS             ║\n"
+        "║      CENTRO DE CONTROL       ║\n"
+        "╚══════════════════════════════╝\n\n"
+        "🧠 CAPACIDADES ACTIVAS\n\n"
+        "• Gemini como proveedor principal\n"
+        "• OpenRouter como fallback\n"
+        "• Router automático entre proveedores\n"
+        "• Memoria persistente mediante Airtable\n"
+        "• Compresión de contexto Headroom\n"
+        "• Identidad dinámica de Kurara OS\n"
+        "• Procesamiento de consultas por Telegram\n"
+        "• Ejecución de comandos del sistema\n\n"
+        "⚙️ COMANDOS DISPONIBLES\n\n"
+        "/ayuda\n"
+        "Muestra esta lista de herramientas y "
+        "capacidades activas.\n\n"
+        "/ejecutar [nombre_proyecto]\n"
+        "Prepara la ejecución remota de un proyecto "
+        "mediante la futura integración con GitHub.\n\n"
+        "💡 También puedes escribir una consulta normal "
+        "sin utilizar una barra y Kurara OS la procesará "
+        "mediante su sistema inteligente."
+    )
+
+
+def parse_telegram_command(text):
+    text = str(text).strip()
+
+    if not text.startswith("/"):
+        return None, []
+
+    parts = text.split()
+
+    if not parts:
+        return None, []
+
+    command = parts[0]
+
+    command = command.split(
+        "@",
+        1,
+    )[0]
+
+    command = command.lower()
+
+    arguments = parts[1:]
+
+    return command, arguments
+
+
+def handle_telegram_command(
+    chat_id,
+    text,
+):
+    command, arguments = parse_telegram_command(
+        text
+    )
+
+    if command == "/ayuda":
+        telegram_send_message(
+            chat_id,
+            telegram_help_message(),
+        )
+
+        return True
+
+    if command == "/ejecutar":
+        if not arguments:
+            telegram_send_message(
+                chat_id,
+                (
+                    "⚠️ Falta el nombre del proyecto.\n\n"
+                    "Uso:\n"
+                    "/ejecutar nombre_proyecto"
+                ),
+            )
+
+            return True
+
+        project_name = " ".join(
+            arguments
+        ).strip()
+
+        print(
+            "[Kurara OS] Iniciando conexión con "
+            "la API de GitHub para lanzar el proyecto: "
+            f"{project_name}"
+        )
+
+        telegram_send_message(
+            chat_id,
+            (
+                "🚀 Solicitud recibida.\n\n"
+                f"Proyecto: {project_name}\n\n"
+                "Kurara OS ha interceptado el comando "
+                "y ha preparado la solicitud de ejecución."
+            ),
+        )
+
+        return True
+
+    telegram_send_message(
+        chat_id,
+        (
+            "❓ Comando no reconocido.\n\n"
+            "Usa /ayuda para consultar los comandos "
+            "disponibles."
+        ),
+    )
+
+    return True
+
+
+# ============================================================
+# PROCESAMIENTO DE MENSAJES DE TELEGRAM
 # ============================================================
 
 def process_telegram_message(message):
-    if not message:
+    if not isinstance(message, dict):
         return
 
     chat = message.get("chat", {})
+
     chat_id = chat.get("id")
 
     if chat_id is None:
         return
 
-    if (
-        TELEGRAM_CHAT_ID
-        and str(chat_id) != str(TELEGRAM_CHAT_ID)
-    ):
+    # ========================================================
+    # SEGURIDAD: SOLO CHAT AUTORIZADO
+    # ========================================================
+
+    if str(chat_id) != str(TELEGRAM_CHAT_ID):
         print(
-            "⚠️ Mensaje de Telegram ignorado: "
-            "chat no autorizado."
+            "[Kurara OS] Mensaje rechazado: "
+            "chat_id no autorizado:",
+            chat_id,
         )
+
         return
 
     text = message.get(
         "text",
         "",
-    ).strip()
+    )
 
     if not text:
         return
 
-    if text == "/start":
-        telegram_send_message(
-            chat_id,
-            (
-                "Conexión establecida. "
-                "Envíame una consulta."
-            ),
-        )
+    text = str(text).strip()
+
+    if not text:
         return
 
-    if text == "/help":
-        telegram_send_message(
+    # ========================================================
+    # COMANDOS DEL SISTEMA
+    # ========================================================
+
+    if text.startswith("/"):
+        handle_telegram_command(
             chat_id,
-            (
-                "Envíame cualquier consulta y "
-                "la procesaré mediante el sistema "
-                "de IA."
-            ),
+            text,
         )
+
         return
+
+    # ========================================================
+    # CONSULTA NORMAL A KURARA OS
+    # ========================================================
 
     try:
-        respuesta, proveedor = (
-            process_jarvis_query(text)
+        respuesta = process_jarvis_query(
+            text
         )
 
         telegram_send_message(
             chat_id,
-            (
-                f"{respuesta}\n\n"
-                f"Proveedor: {proveedor}"
-            ),
+            respuesta,
         )
 
     except Exception as error:
-        print(
-            "🚨 ERROR PROCESANDO TELEGRAM:"
+        error_message = (
+            "❌ Kurara OS ha encontrado un error.\n\n"
+            f"{error}"
         )
-        print(error)
 
-        telegram_send_message(
-            chat_id,
-            (
-                "🚨 Error de procesamiento:\n\n"
-                f"{error}"
-            ),
+        print(
+            "[Kurara OS] Error procesando "
+            "mensaje de Telegram:",
+            repr(error),
         )
+
+        try:
+            telegram_send_message(
+                chat_id,
+                error_message,
+            )
+
+        except Exception as telegram_error:
+            print(
+                "[Kurara OS] No se pudo enviar "
+                "el error por Telegram:",
+                repr(telegram_error),
+            )
 
 
 # ============================================================
@@ -1049,7 +982,12 @@ def run_telegram_bot():
     )
 
     print(
-        "🤖 Bot de Telegram iniciado."
+        "[Kurara OS] Bot de Telegram iniciado."
+    )
+
+    print(
+        "[Kurara OS] Chat autorizado:",
+        TELEGRAM_CHAT_ID,
     )
 
     offset = None
@@ -1057,6 +995,9 @@ def run_telegram_bot():
     while True:
         payload = {
             "timeout": TELEGRAM_POLL_TIMEOUT,
+            "allowed_updates": [
+                "message"
+            ],
         }
 
         if offset is not None:
@@ -1090,14 +1031,16 @@ def run_telegram_bot():
 
         except KeyboardInterrupt:
             print(
-                "\n🛑 Bot detenido."
+                "[Kurara OS] Bot detenido."
             )
+
             break
 
         except Exception as error:
             print(
-                "⚠️ Error en el ciclo de "
-                f"Telegram: {error}"
+                "[Kurara OS] Error en polling "
+                "de Telegram:",
+                repr(error),
             )
 
             time.sleep(5)
@@ -1108,53 +1051,47 @@ def run_telegram_bot():
 # ============================================================
 
 def main():
-    if (
-        len(sys.argv) > 1
-        and sys.argv[1] == "--telegram-bot"
-    ):
-        run_telegram_bot()
-        return
-
     validate_environment()
 
-    if len(sys.argv) > 1:
-        consulta = " ".join(
-            sys.argv[1:]
-        ).strip()
+    # Si se ejecuta sin argumentos y existe configuración
+    # de Telegram, iniciar el modo Bot.
+    if len(sys.argv) == 1:
+        if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+            run_telegram_bot()
+            return
 
-    else:
-        consulta = input(
-            "Tú: "
-        ).strip()
+        print(
+            "Kurara OS está configurado correctamente, "
+            "pero no se proporcionó ninguna consulta."
+        )
+
+        return
+
+    consulta = " ".join(
+        sys.argv[1:]
+    ).strip()
 
     if not consulta:
         print(
-            "No se recibió ninguna consulta."
+            "Kurara OS: consulta vacía."
         )
+
         return
 
     try:
-        respuesta, proveedor = (
-            process_jarvis_query(
-                consulta
-            )
+        respuesta = process_jarvis_query(
+            consulta
         )
 
-        print(
-            "\n"
-            + respuesta
-        )
-
-        print(
-            f"\nProveedor: {proveedor}"
-        )
+        print(respuesta)
 
     except Exception as error:
         print(
-            "\n🚨 ERROR DE JARVIS"
+            "[Kurara OS] Error:",
+            str(error),
         )
-        print(error)
-        sys.exit(1)
+
+        raise
 
 
 # ============================================================
