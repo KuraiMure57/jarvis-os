@@ -65,7 +65,9 @@ def validate_environment(require_telegram=False):
     required = {
         "GEMINI_API_KEY": GEMINI_API_KEY,
         "OPENROUTER_API_KEY": OPENROUTER_API_KEY,
-        "AIRTABLE_PERSONAL_ACCESS_TOKEN": AIRTABLE_PERSONAL_ACCESS_TOKEN,
+        "AIRTABLE_PERSONAL_ACCESS_TOKEN": (
+            AIRTABLE_PERSONAL_ACCESS_TOKEN
+        ),
         "AIRTABLE_BASE_ID": AIRTABLE_BASE_ID,
     }
 
@@ -749,13 +751,19 @@ def telegram_api_call(
 def telegram_send_message(
     chat_id,
     text,
+    parse_mode=None,
 ):
+    payload = {
+        "chat_id": chat_id,
+        "text": str(text),
+    }
+
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
+
     return telegram_api_call(
         "sendMessage",
-        {
-            "chat_id": chat_id,
-            "text": str(text),
-        },
+        payload,
     )
 
 
@@ -766,10 +774,10 @@ def telegram_send_message(
 def telegram_help_message():
     return (
         "╔══════════════════════════════╗\n"
-        "║        KURARA OS             ║\n"
-        "║      CENTRO DE CONTROL       ║\n"
+        "║        *KURARA OS*           ║\n"
+        "║      *CENTRO DE CONTROL*     ║\n"
         "╚══════════════════════════════╝\n\n"
-        "🧠 CAPACIDADES ACTIVAS\n\n"
+        "🧠 *CAPACIDADES ACTIVAS*\n\n"
         "• Gemini como proveedor principal\n"
         "• OpenRouter como fallback\n"
         "• Router automático entre proveedores\n"
@@ -777,16 +785,21 @@ def telegram_help_message():
         "• Compresión de contexto Headroom\n"
         "• Identidad dinámica de Kurara OS\n"
         "• Procesamiento de consultas por Telegram\n"
+        "• Analizador nativo de comandos\n"
         "• Ejecución de comandos del sistema\n\n"
-        "⚙️ COMANDOS DISPONIBLES\n\n"
-        "/ayuda\n"
-        "Muestra esta lista de herramientas y "
-        "capacidades activas.\n\n"
-        "/ejecutar [nombre_proyecto]\n"
-        "Prepara la ejecución remota de un proyecto "
-        "mediante la futura integración con GitHub.\n\n"
-        "💡 También puedes escribir una consulta normal "
-        "sin utilizar una barra y Kurara OS la procesará "
+        "⚙️ *COMANDOS ACTIVOS*\n\n"
+        "*/help*\n"
+        "Muestra esta ayuda y el listado de comandos "
+        "activos.\n\n"
+        "*/ayuda*\n"
+        "Alias de `/help`. Muestra esta misma ayuda.\n\n"
+        "*/ejecutar [nombre_proyecto]*\n"
+        "Intercepta el nombre del proyecto y prepara "
+        "la ejecución remota mediante la futura "
+        "integración con GitHub.\n\n"
+        "💡 *CONSULTAS NORMALES*\n\n"
+        "También puedes escribir cualquier consulta "
+        "sin utilizar una barra. Kurara OS la procesará "
         "mediante su sistema inteligente."
     )
 
@@ -824,10 +837,14 @@ def handle_telegram_command(
         text
     )
 
-    if command == "/ayuda":
+    if command in (
+        "/help",
+        "/ayuda",
+    ):
         telegram_send_message(
             chat_id,
             telegram_help_message(),
+            parse_mode="Markdown",
         )
 
         return True
@@ -837,10 +854,11 @@ def handle_telegram_command(
             telegram_send_message(
                 chat_id,
                 (
-                    "⚠️ Falta el nombre del proyecto.\n\n"
-                    "Uso:\n"
-                    "/ejecutar nombre_proyecto"
+                    "⚠️ *Falta el nombre del proyecto.*\n\n"
+                    "*Uso:*\n"
+                    "`/ejecutar nombre_proyecto`"
                 ),
+                parse_mode="Markdown",
             )
 
             return True
@@ -858,11 +876,12 @@ def handle_telegram_command(
         telegram_send_message(
             chat_id,
             (
-                "🚀 Solicitud recibida.\n\n"
-                f"Proyecto: {project_name}\n\n"
+                "🚀 *Solicitud recibida.*\n\n"
+                f"*Proyecto:* `{project_name}`\n\n"
                 "Kurara OS ha interceptado el comando "
                 "y ha preparado la solicitud de ejecución."
             ),
+            parse_mode="Markdown",
         )
 
         return True
@@ -870,10 +889,11 @@ def handle_telegram_command(
     telegram_send_message(
         chat_id,
         (
-            "❓ Comando no reconocido.\n\n"
-            "Usa /ayuda para consultar los comandos "
-            "disponibles."
+            "❓ *Comando no reconocido.*\n\n"
+            "Usa `/help` o `/ayuda` para consultar "
+            "los comandos disponibles."
         ),
+        parse_mode="Markdown",
     )
 
     return True
@@ -887,7 +907,10 @@ def process_telegram_message(message):
     if not isinstance(message, dict):
         return
 
-    chat = message.get("chat", {})
+    chat = message.get(
+        "chat",
+        {},
+    )
 
     chat_id = chat.get("id")
 
@@ -1053,8 +1076,6 @@ def run_telegram_bot():
 def main():
     validate_environment()
 
-    # Si se ejecuta sin argumentos y existe configuración
-    # de Telegram, iniciar el modo Bot.
     if len(sys.argv) == 1:
         if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
             run_telegram_bot()
