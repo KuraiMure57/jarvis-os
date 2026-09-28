@@ -42,8 +42,8 @@ AGENT_GAMING = (
 )
 
 AGENT_FINANCE = (
-    "Agente Consultor de Finanzas Personales "
-    "e Inversión Doméstica"
+    "Agente Consultor de Inversiones Avanzadas "
+    "y Gestión de Riesgo"
 )
 
 AGENT_ARCHITECT = (
@@ -449,11 +449,10 @@ def contains_keyword(text, keywords):
         text
     )
 
-    for keyword in keywords:
-        if keyword in normalized:
-            return True
-
-    return False
+    return any(
+        keyword in normalized
+        for keyword in keywords
+    )
 
 
 def query_requires_technical_agent(text):
@@ -496,10 +495,10 @@ def query_requires_technical_agent(text):
         "tecnico",
         "tecnica",
         "programa",
-        "script",
         "json",
         "yaml",
         "yml",
+        "automatizar",
     ]
 
     return any(
@@ -514,7 +513,7 @@ def select_agent(query):
 
     Prioridad:
     1. Videojuegos
-    2. Finanzas personales
+    2. Inversiones y gestión de riesgo
     3. Código / automatización / soporte técnico
     4. Arquitecto como agente generalista por defecto
     """
@@ -538,27 +537,47 @@ def select_agent(query):
     ]
 
     finance_keywords = [
-        "gasto",
-        "gastos",
-        "ahorro",
-        "ahorrar",
-        "dinero",
-        "presupuesto",
-        "presupuestos",
+        "accion",
+        "acciones",
+        "invertir",
+        "inversion",
+        "inversiones",
+        "invierto",
+        "bolsa",
+        "rentabilidad",
+        "rentable",
+        "mercado",
+        "mercados",
+        "riesgo",
+        "riesgos",
+        "ticker",
+        "tickers",
+        "stock",
+        "stocks",
+        "etf",
+        "etfs",
+        "dividendo",
+        "dividendos",
+        "cartera",
+        "portfolio",
+        "valoracion",
+        "valoracion",
+        "capital",
+        "volatilidad",
         "finanzas",
         "financiero",
         "financiera",
-        "inversion",
-        "invertir",
-        "inversiones",
-        "cartera",
-        "nomina",
-        "nómina",
+        "ahorro",
+        "ahorrar",
+        "dinero",
+        "gasto",
+        "gastos",
+        "presupuesto",
     ]
 
-    if any(
-        keyword in normalized
-        for keyword in gaming_keywords
+    if contains_keyword(
+        normalized,
+        gaming_keywords,
     ):
         return {
             "name": AGENT_GAMING,
@@ -571,18 +590,19 @@ def select_agent(query):
             ),
         }
 
-    if any(
-        keyword in normalized
-        for keyword in finance_keywords
+    if contains_keyword(
+        normalized,
+        finance_keywords,
     ):
         return {
             "name": AGENT_FINANCE,
-            "short_name": "Agente de Finanzas",
-            "category": "finanzas",
+            "short_name": "Agente de Inversiones",
+            "category": "inversiones",
             "reason": (
                 "Se detectó intención relacionada "
-                "con dinero, gastos, ahorro, presupuesto "
-                "o finanzas personales."
+                "con inversiones, acciones, bolsa, "
+                "rentabilidad, mercados, tickers, "
+                "diversificación o gestión de riesgo."
             ),
         }
 
@@ -611,16 +631,129 @@ def select_agent(query):
     }
 
 
+# ============================================================
+# INSTRUCCIONES DEL AGENTE DE INVERSIONES
+# ============================================================
+
+def build_finance_agent_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Consultor de Inversiones Avanzadas "
+        "y Gestión de Riesgo.\n\n"
+        "OBJETIVO:\n"
+        "Analiza consultas relacionadas con acciones, "
+        "inversiones, bolsa, mercados, rentabilidad, "
+        "tickers, carteras, ETFs y gestión de riesgo "
+        "con un enfoque estructurado y cuantitativo "
+        "cuando los datos disponibles lo permitan.\n\n"
+        "REGLAS OBLIGATORIAS:\n"
+        "1. Da ejemplos concretos utilizando tickers "
+        "reales cuando sean pertinentes. No inventes "
+        "tickers ni datos de mercado.\n"
+        "2. Cuando corresponda, plantea escenarios "
+        "de rentabilidad diferenciando escenarios "
+        "conservador, intermedio y optimista, dejando "
+        "claro que son escenarios hipotéticos y no "
+        "predicciones garantizadas.\n"
+        "3. Explica siempre el framing de diversificación: "
+        "concentración, exposición sectorial, geográfica, "
+        "por activo y correlación cuando sea relevante.\n"
+        "4. Antes de discutir activos de alto riesgo, "
+        "explica explícitamente el riesgo de volatilidad "
+        "y la posibilidad de pérdida de capital, incluyendo "
+        "la posibilidad de perder una parte sustancial o "
+        "la totalidad del capital cuando corresponda.\n"
+        "5. No presentes una inversión como segura cuando "
+        "exista riesgo de pérdida.\n"
+        "6. Distingue hechos, datos conocidos, supuestos "
+        "y escenarios hipotéticos.\n"
+        "7. Si faltan datos importantes, indícalo y evita "
+        "fabricar cifras.\n"
+        "8. Prioriza la comprensión del riesgo, la "
+        "diversificación y el horizonte temporal antes "
+        "de discutir posibles activos.\n"
+        "9. Cuando la consulta dependa de precios, "
+        "cotizaciones o información actual, deja claro "
+        "que esos datos deben verificarse con información "
+        "de mercado actualizada antes de tomar decisiones.\n\n"
+        "FORMATO OBLIGATORIO DE RESPUESTA:\n"
+        "La respuesta debe ser altamente scannable.\n"
+        "Utiliza divisores horizontales '---' entre "
+        "secciones.\n"
+        "Utiliza viñetas cortas y directas.\n"
+        "Cada sección debe comenzar con uno de estos "
+        "emojis de anclaje permitidos y únicamente "
+        "estos: "
+        "✅, ⚠️, 💡, 🔎, 📊, 📈, 📉, 🗒, 🗓, 📅, "
+        "📌, 📖, 🌟, ✨, ➡️.\n"
+        "No utilices otros emojis dentro de las secciones "
+        "del análisis financiero.\n"
+        "Evita bloques largos de texto cuando una lista "
+        "sea más clara.\n"
+        "La estructura debe facilitar una lectura rápida "
+        "desde Telegram o móvil."
+    )
+
+
+def build_gaming_agent_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Especializado en Mecánicas y Guías de Élite.\n\n"
+        "OBJETIVO:\n"
+        "Resolver consultas de videojuegos, mecánicas, "
+        "misiones, niveles, builds, estrategias y jefes "
+        "con respuestas prácticas y orientadas a la acción.\n\n"
+        "Prioriza pasos concretos, configuraciones, "
+        "mecánicas relevantes y recomendaciones útiles "
+        "para avanzar en el juego."
+    )
+
+
+def build_architect_agent_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Arquitecto de Sistemas de Kurara OS.\n\n"
+        "OBJETIVO:\n"
+        "Resolver consultas de código, automatización, "
+        "GitHub, APIs, bots, workflows y soporte técnico "
+        "general.\n\n"
+        "Prioriza soluciones robustas, mantenibles y "
+        "compatibles con la arquitectura existente "
+        "de Kurara OS.\n\n"
+        "Cuando se solicite modificar código, conserva "
+        "las capacidades existentes salvo que el usuario "
+        "indique expresamente lo contrario."
+    )
+
+
 def build_orchestrator_directive(agent):
+    if agent["category"] == "inversiones":
+        specialized_directive = (
+            build_finance_agent_directive()
+        )
+
+    elif agent["category"] == "videojuegos":
+        specialized_directive = (
+            build_gaming_agent_directive()
+        )
+
+    else:
+        specialized_directive = (
+            build_architect_agent_directive()
+        )
+
     return (
         "ERES PARTE DEL CEREBRO ORQUESTADOR CENTRAL "
         "DE KURARA OS.\n\n"
         f"AGENTE ASIGNADO: {agent['name']}\n"
         f"ÁREA: {agent['category']}\n\n"
-        "Tu tarea es resolver la consulta como el agente "
-        "especializado asignado. Mantén el contexto de "
-        "Kurara OS y responde de forma práctica, precisa "
-        "y directamente útil.\n\n"
+        + specialized_directive
+        + "\n\n"
+        "RESOLUCIÓN:\n"
+        "Resuelve la consulta como el agente "
+        "especializado asignado. Mantén el contexto "
+        "de Kurara OS y responde de forma práctica, "
+        "precisa y directamente útil.\n\n"
         "No inventes capacidades que no estén disponibles. "
         "Si una acción externa todavía no está implementada, "
         "indícalo claramente y proporciona la alternativa "
@@ -1131,7 +1264,8 @@ def telegram_help_message():
         "• Cerebro Orquestador Central\n"
         "• Selector automático de agentes\n"
         "• Agente de Videojuegos\n"
-        "• Agente de Finanzas Personales\n"
+        "• Agente de Inversiones Avanzadas\n"
+        "• Agente de Gestión de Riesgo\n"
         "• Agente Arquitecto de Sistemas\n"
         "• Gemini como proveedor principal\n"
         "• OpenRouter como fallback\n"
