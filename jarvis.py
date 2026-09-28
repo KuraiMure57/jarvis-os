@@ -34,6 +34,24 @@ IDENTITY_DIRECTIVE_MARKER = "__KURARA_IDENTITY__"
 
 
 # ============================================================
+# AGENTES ESPECIALIZADOS
+# ============================================================
+
+AGENT_GAMING = (
+    "Agente Especializado en Mecánicas y Guías de Élite"
+)
+
+AGENT_FINANCE = (
+    "Agente Consultor de Finanzas Personales "
+    "e Inversión Doméstica"
+)
+
+AGENT_ARCHITECT = (
+    "Agente Arquitecto de Sistemas de Kurara OS"
+)
+
+
+# ============================================================
 # VARIABLES DE ENTORNO
 # ============================================================
 
@@ -111,7 +129,9 @@ def compress_prompt(prompt):
 
     return (
         prompt[:half]
-        + "\n\n[CONTENIDO INTERMEDIO COMPRIMIDO POR HEADROOM]\n\n"
+        + "\n\n"
+        "[CONTENIDO INTERMEDIO COMPRIMIDO POR HEADROOM]"
+        "\n\n"
         + prompt[-half:]
     )
 
@@ -177,7 +197,10 @@ def get_airtable_field(fields, field_name):
     if not isinstance(fields, dict):
         return ""
 
-    value = fields.get(field_name, "")
+    value = fields.get(
+        field_name,
+        "",
+    )
 
     if value is None:
         return ""
@@ -234,7 +257,10 @@ def get_latest_assistant_name(history):
     latest_name = DEFAULT_ASSISTANT_NAME
 
     for record in history:
-        fields = record.get("fields", {})
+        fields = record.get(
+            "fields",
+            {},
+        )
 
         consulta = get_airtable_field(
             fields,
@@ -262,10 +288,10 @@ def build_system_prompt(assistant_name):
 
     return (
         f"Tu nombre oficial es {assistant_name}. "
-        f"Eres el núcleo inteligente de Kurara OS. "
-        f"Nunca te llames Jarvis ni saludes de forma "
-        f"decorativa, ve directo al grano y mantén "
-        f"esta identidad en todas tus respuestas."
+        "Eres el núcleo inteligente de Kurara OS. "
+        "Nunca te llames Jarvis ni saludes de forma "
+        "decorativa, ve directo al grano y mantén "
+        "esta identidad en todas tus respuestas."
     )
 
 
@@ -285,7 +311,9 @@ def save_identity_directive(assistant_name):
         }
     }
 
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(
+        payload
+    ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
@@ -330,7 +358,10 @@ def condense_history(history):
     relevant_records = []
 
     for record in history:
-        fields = record.get("fields", {})
+        fields = record.get(
+            "fields",
+            {},
+        )
 
         consulta = get_airtable_field(
             fields,
@@ -387,6 +418,275 @@ def condense_history(history):
 
     return memory[-MEMORY_MAX_CHARS:]
 
+
+# ============================================================
+# CEREBRO ORQUESTADOR CENTRAL
+# ============================================================
+
+def normalize_text_for_agent_selection(text):
+    text = str(text).lower()
+
+    replacements = {
+        "á": "a",
+        "é": "e",
+        "í": "i",
+        "ó": "o",
+        "ú": "u",
+        "ü": "u",
+    }
+
+    for original, replacement in replacements.items():
+        text = text.replace(
+            original,
+            replacement,
+        )
+
+    return text
+
+
+def contains_keyword(text, keywords):
+    normalized = normalize_text_for_agent_selection(
+        text
+    )
+
+    for keyword in keywords:
+        if keyword in normalized:
+            return True
+
+    return False
+
+
+def query_requires_technical_agent(text):
+    normalized = normalize_text_for_agent_selection(
+        text
+    )
+
+    technical_keywords = [
+        "codigo",
+        "programar",
+        "programacion",
+        "python",
+        "script",
+        "automatizacion",
+        "automatizar",
+        "github",
+        "github actions",
+        "workflow",
+        "api",
+        "telegram bot",
+        "bot",
+        "software",
+        "error",
+        "bug",
+        "debug",
+        "depurar",
+        "repositorio",
+        "repo",
+        "archivo",
+        "fichero",
+        "terminal",
+        "comando",
+        "linux",
+        "windows",
+        "configuracion",
+        "configurar",
+        "desarrollo",
+        "desarrollar",
+        "sistema",
+        "tecnico",
+        "tecnica",
+        "programa",
+        "script",
+        "json",
+        "yaml",
+        "yml",
+    ]
+
+    return any(
+        keyword in normalized
+        for keyword in technical_keywords
+    )
+
+
+def select_agent(query):
+    """
+    Selector de Agentes del Cerebro Orquestador Central.
+
+    Prioridad:
+    1. Videojuegos
+    2. Finanzas personales
+    3. Código / automatización / soporte técnico
+    4. Arquitecto como agente generalista por defecto
+    """
+
+    normalized = normalize_text_for_agent_selection(
+        query
+    )
+
+    gaming_keywords = [
+        "juego",
+        "juegos",
+        "mision",
+        "misiones",
+        "nivel",
+        "niveles",
+        "estrategia",
+        "estrategias",
+        "build",
+        "builds",
+        "boss",
+    ]
+
+    finance_keywords = [
+        "gasto",
+        "gastos",
+        "ahorro",
+        "ahorrar",
+        "dinero",
+        "presupuesto",
+        "presupuestos",
+        "finanzas",
+        "financiero",
+        "financiera",
+        "inversion",
+        "invertir",
+        "inversiones",
+        "cartera",
+        "nomina",
+        "nómina",
+    ]
+
+    if any(
+        keyword in normalized
+        for keyword in gaming_keywords
+    ):
+        return {
+            "name": AGENT_GAMING,
+            "short_name": "Agente de Videojuegos",
+            "category": "videojuegos",
+            "reason": (
+                "Se detectó intención relacionada "
+                "con videojuegos, misiones, niveles, "
+                "estrategias, builds o jefes."
+            ),
+        }
+
+    if any(
+        keyword in normalized
+        for keyword in finance_keywords
+    ):
+        return {
+            "name": AGENT_FINANCE,
+            "short_name": "Agente de Finanzas",
+            "category": "finanzas",
+            "reason": (
+                "Se detectó intención relacionada "
+                "con dinero, gastos, ahorro, presupuesto "
+                "o finanzas personales."
+            ),
+        }
+
+    if query_requires_technical_agent(
+        normalized
+    ):
+        return {
+            "name": AGENT_ARCHITECT,
+            "short_name": "Agente Arquitecto de Sistemas",
+            "category": "tecnico",
+            "reason": (
+                "Se detectó una necesidad de código, "
+                "automatización o soporte técnico."
+            ),
+        }
+
+    return {
+        "name": AGENT_ARCHITECT,
+        "short_name": "Agente Arquitecto de Sistemas",
+        "category": "general",
+        "reason": (
+            "No se detectó una intención especializada; "
+            "el Arquitecto de Sistemas actúa como agente "
+            "generalista de Kurara OS."
+        ),
+    }
+
+
+def build_orchestrator_directive(agent):
+    return (
+        "ERES PARTE DEL CEREBRO ORQUESTADOR CENTRAL "
+        "DE KURARA OS.\n\n"
+        f"AGENTE ASIGNADO: {agent['name']}\n"
+        f"ÁREA: {agent['category']}\n\n"
+        "Tu tarea es resolver la consulta como el agente "
+        "especializado asignado. Mantén el contexto de "
+        "Kurara OS y responde de forma práctica, precisa "
+        "y directamente útil.\n\n"
+        "No inventes capacidades que no estén disponibles. "
+        "Si una acción externa todavía no está implementada, "
+        "indícalo claramente y proporciona la alternativa "
+        "más útil que puedas realizar."
+    )
+
+
+def build_orchestrated_prompt(
+    consulta,
+    memory,
+    system_prompt,
+    agent,
+):
+    sections = [
+        "DIRECTIVA DEL SISTEMA:",
+        system_prompt,
+        "",
+        "DIRECTIVA DEL ORQUESTADOR:",
+        build_orchestrator_directive(agent),
+    ]
+
+    if memory:
+        sections.extend(
+            [
+                "",
+                "MEMORIA RELEVANTE:",
+                memory,
+            ]
+        )
+
+    sections.extend(
+        [
+            "",
+            "CONSULTA ACTUAL:",
+            str(consulta),
+        ]
+    )
+
+    return "\n".join(sections)
+
+
+def build_orchestrator_label(agent):
+    return (
+        f"[🧠 Orquestador] "
+        f"Tarea asignada al {agent['short_name']}"
+    )
+
+
+def format_orchestrated_response(
+    response,
+    agent,
+):
+    label = build_orchestrator_label(
+        agent
+    )
+
+    return (
+        label
+        + "\n\n"
+        + str(response).strip()
+    )
+
+
+# ============================================================
+# CONSTRUCCIÓN DEL PROMPT
+# ============================================================
 
 def build_prompt_with_memory(
     consulta,
@@ -580,7 +880,9 @@ def save_to_airtable(
         }
     }
 
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(
+        payload
+    ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
@@ -626,6 +928,10 @@ def process_jarvis_query(consulta):
             "La consulta no puede estar vacía."
         )
 
+    # ========================================================
+    # 1. CARGAR MEMORIA E IDENTIDAD
+    # ========================================================
+
     history = get_airtable_history()
 
     assistant_name = get_latest_assistant_name(
@@ -653,28 +959,72 @@ def process_jarvis_query(consulta):
         history
     )
 
-    prompt = build_prompt_with_memory(
-        consulta,
-        memory,
+    # ========================================================
+    # 2. SELECTOR DE AGENTES
+    # ========================================================
+
+    agent = select_agent(
+        consulta
+    )
+
+    print(
+        "[Kurara OS] Cerebro Orquestador Central:"
+    )
+
+    print(
+        "[Kurara OS] Agente seleccionado:",
+        agent["name"],
+    )
+
+    print(
+        "[Kurara OS] Motivo:",
+        agent["reason"],
+    )
+
+    # ========================================================
+    # 3. CONSTRUIR PROMPT ORQUESTADO
+    # ========================================================
+
+    prompt = build_orchestrated_prompt(
+        consulta=consulta,
+        memory=memory,
         system_prompt=system_prompt,
+        agent=agent,
     )
 
     prompt = compress_prompt(
         prompt
     )
 
+    # ========================================================
+    # 4. EJECUTAR MEDIANTE GEMINI / OPENROUTER
+    # ========================================================
+
     respuesta, proveedor = ask_jarvis(
         prompt,
         system_prompt=system_prompt,
     )
 
+    # ========================================================
+    # 5. AÑADIR ETIQUETA DEL ORQUESTADOR
+    # ========================================================
+
+    respuesta_final = format_orchestrated_response(
+        respuesta,
+        agent,
+    )
+
+    # ========================================================
+    # 6. PERSISTIR CONSULTA Y RESPUESTA
+    # ========================================================
+
     save_to_airtable(
         consulta,
-        respuesta,
+        respuesta_final,
         proveedor,
     )
 
-    return respuesta
+    return respuesta_final
 
 
 # ============================================================
@@ -778,6 +1128,11 @@ def telegram_help_message():
         "║      *CENTRO DE CONTROL*     ║\n"
         "╚══════════════════════════════╝\n\n"
         "🧠 *CAPACIDADES ACTIVAS*\n\n"
+        "• Cerebro Orquestador Central\n"
+        "• Selector automático de agentes\n"
+        "• Agente de Videojuegos\n"
+        "• Agente de Finanzas Personales\n"
+        "• Agente Arquitecto de Sistemas\n"
         "• Gemini como proveedor principal\n"
         "• OpenRouter como fallback\n"
         "• Router automático entre proveedores\n"
@@ -795,12 +1150,12 @@ def telegram_help_message():
         "Alias de `/help`. Muestra esta misma ayuda.\n\n"
         "*/ejecutar [nombre_proyecto]*\n"
         "Intercepta el nombre del proyecto y prepara "
-        "la ejecución remota mediante la futura "
-        "integración con GitHub.\n\n"
-        "💡 *CONSULTAS NORMALES*\n\n"
-        "También puedes escribir cualquier consulta "
-        "sin utilizar una barra. Kurara OS la procesará "
-        "mediante su sistema inteligente."
+        "la ejecución remota mediante la integración "
+        "con GitHub.\n\n"
+        "🧠 *ORQUESTACIÓN AUTOMÁTICA*\n\n"
+        "Las consultas normales se analizan "
+        "automáticamente y se asignan al agente "
+        "especializado correspondiente."
     )
 
 
@@ -956,7 +1311,7 @@ def process_telegram_message(message):
         return
 
     # ========================================================
-    # CONSULTA NORMAL A KURARA OS
+    # CONSULTA NORMAL AL ORQUESTADOR CENTRAL
     # ========================================================
 
     try:
@@ -1011,6 +1366,10 @@ def run_telegram_bot():
     print(
         "[Kurara OS] Chat autorizado:",
         TELEGRAM_CHAT_ID,
+    )
+
+    print(
+        "[Kurara OS] Cerebro Orquestador Central activo."
     )
 
     offset = None
