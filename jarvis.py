@@ -71,6 +71,11 @@ TELEGRAM_CHAT_ID = os.getenv(
     "TELEGRAM_CHAT_ID"
 )
 
+# Variable opcional para telemetría visual mediante n8n.
+N8N_WEBHOOK_URL = os.getenv(
+    "N8N_WEBHOOK_URL"
+)
+
 
 # ============================================================
 # VALIDACIÓN DEL ENTORNO
@@ -91,14 +96,20 @@ def validate_environment(require_telegram=False):
         )
 
     if not AIRTABLE_BASE_ID:
-        missing.append("AIRTABLE_BASE_ID")
+        missing.append(
+            "AIRTABLE_BASE_ID"
+        )
 
     if require_telegram:
         if not TELEGRAM_BOT_TOKEN:
-            missing.append("TELEGRAM_BOT_TOKEN")
+            missing.append(
+                "TELEGRAM_BOT_TOKEN"
+            )
 
         if not TELEGRAM_CHAT_ID:
-            missing.append("TELEGRAM_CHAT_ID")
+            missing.append(
+                "TELEGRAM_CHAT_ID"
+            )
 
     if missing:
         raise RuntimeError(
@@ -150,6 +161,96 @@ def compress_prompt(prompt):
         text += "..."
 
     return text
+
+
+def estimate_tokens_saved(
+    original_text,
+    compressed_text,
+):
+    """
+    Estimación ligera de tokens ahorrados por Headroom.
+
+    No pretende sustituir el contador real del proveedor.
+    Se utiliza únicamente como métrica de telemetría.
+    """
+
+    original_length = len(
+        str(original_text)
+    )
+
+    compressed_length = len(
+        str(compressed_text)
+    )
+
+    saved_characters = max(
+        0,
+        original_length - compressed_length,
+    )
+
+    return max(
+        0,
+        saved_characters // 4,
+    )
+
+
+# ============================================================
+# TELEMETRÍA N8N
+# ============================================================
+
+def send_telemetry_to_panel(
+    agente,
+    consulta,
+    tokens_ahorrados,
+    estado,
+):
+    """
+    Envía telemetría opcional al panel visual mediante n8n.
+
+    Esta función es deliberadamente no bloqueante para la
+    arquitectura principal: si N8N_WEBHOOK_URL no existe,
+    está vacío o la petición falla, el error se ignora
+    silenciosamente y Kurara continúa funcionando.
+    """
+
+    if not N8N_WEBHOOK_URL:
+        return
+
+    try:
+        payload = {
+            "agente": str(agente),
+            "consulta": str(consulta),
+            "tokens_ahorrados": int(
+                max(
+                    0,
+                    tokens_ahorrados,
+                )
+            ),
+            "estado": str(estado),
+        }
+
+        body = json.dumps(
+            payload,
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        request = urllib.request.Request(
+            N8N_WEBHOOK_URL,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+
+        with urllib.request.urlopen(
+            request,
+            timeout=5,
+        ):
+            pass
+
+    except Exception:
+        pass
 
 
 # ============================================================
@@ -574,6 +675,7 @@ def build_fixed_knowledge_context(
             "consulta",
             "",
         )
+
         respuesta = item.get(
             "respuesta",
             "",
@@ -1041,8 +1143,6 @@ def select_agent(query):
     video_editor_keywords = [
         "activa",
         "activar",
-        "activar proyecto",
-        "activa proyecto",
         "proyectos",
         "proyecto",
         "clips",
@@ -1210,7 +1310,7 @@ def build_orchestrated_prompt(
         agent
     )
 
-    prompt = (
+    raw_prompt = (
         f"{label}\n\n"
         f"Motivo de asignación: "
         f"{agent['reason']}\n\n"
@@ -1225,8 +1325,18 @@ def build_orchestrated_prompt(
         f")}"
     )
 
-    return compress_prompt(
-        prompt
+    compressed_prompt = compress_prompt(
+        raw_prompt
+    )
+
+    tokens_saved = estimate_tokens_saved(
+        raw_prompt,
+        compressed_prompt,
+    )
+
+    return (
+        compressed_prompt,
+        tokens_saved,
     )
 
 
@@ -1477,6 +1587,7 @@ def process_video_editor_request(
     return (
         response,
         VIDEO_EDITOR_PROVIDER,
+        0,
     )
 
 
@@ -1529,11 +1640,17 @@ def process_jarvis_query(
         get_airtable_fixed_knowledge()
     )
 
+    # --------------------------------------------------------
+    # AGENTE EDITOR DE VÍDEO
+    # --------------------------------------------------------
+
     if agent["category"] == "video":
-        response, provider = (
-            process_video_editor_request(
-                consulta
-            )
+        (
+            response,
+            provider,
+            tokens_saved,
+        ) = process_video_editor_request(
+            consulta
         )
 
         save_to_airtable(
@@ -1542,7 +1659,18 @@ def process_jarvis_query(
             provider,
         )
 
+        send_telemetry_to_panel(
+            agente=agent["name"],
+            consulta=consulta,
+            tokens_ahorrados=tokens_saved,
+            estado="completado",
+        )
+
         return response
+
+    # --------------------------------------------------------
+    # AGENTE EXPERTO EN VIDEOJUEGOS
+    # --------------------------------------------------------
 
     if agent["category"] == "gaming":
         if detect_fixed_knowledge_request(
@@ -1572,7 +1700,18 @@ def process_jarvis_query(
                 GAMING_PROVIDER,
             )
 
+            send_telemetry_to_panel(
+                agente=agent["name"],
+                consulta=consulta,
+                tokens_ahorrados=0,
+                estado="conocimiento_fijado",
+            )
+
             return response
+
+    # --------------------------------------------------------
+    # MEMORIA Y HEADROOM
+    # --------------------------------------------------------
 
     memory = condense_history(
         history
@@ -1587,7 +1726,10 @@ def process_jarvis_query(
         ),
     )
 
-    final_prompt = build_orchestrated_prompt(
+    (
+        final_prompt,
+        tokens_saved,
+    ) = build_orchestrated_prompt(
         consulta,
         agent,
         system_prompt,
@@ -1595,10 +1737,18 @@ def process_jarvis_query(
         fixed_context,
     )
 
+    # --------------------------------------------------------
+    # LLAMADA AL CEREBRO LLM
+    # --------------------------------------------------------
+
     response, provider = ask_jarvis(
         final_prompt,
         system_prompt=system_prompt,
     )
+
+    # --------------------------------------------------------
+    # IDENTIDAD DE PERSISTENCIA POR SKILL
+    # --------------------------------------------------------
 
     if agent["category"] == "finance":
         persistence_provider = FINANCE_PROVIDER
@@ -1612,10 +1762,28 @@ def process_jarvis_query(
     else:
         persistence_provider = ARCHITECT_PROVIDER
 
+    # --------------------------------------------------------
+    # GUARDADO EN AIRTABLE
+    # --------------------------------------------------------
+
     save_to_airtable(
         consulta,
         response,
         persistence_provider,
+    )
+
+    # --------------------------------------------------------
+    # TELEMETRÍA N8N
+    #
+    # Se ejecuta justo después del guardado de la respuesta.
+    # Un fallo de n8n jamás puede romper Kurara OS.
+    # --------------------------------------------------------
+
+    send_telemetry_to_panel(
+        agente=agent["name"],
+        consulta=consulta,
+        tokens_ahorrados=tokens_saved,
+        estado="completado",
     )
 
     return response
@@ -1734,6 +1902,7 @@ def telegram_help_message():
         "• Memoria de conocimiento fijado\n"
         "• Compresión de contexto Headroom\n"
         "• Identidad dinámica de Kurara OS\n"
+        "• Telemetría opcional mediante n8n\n"
         "• Procesamiento de consultas por Telegram\n"
         "• Analizador nativo de comandos\n\n"
         "⚙️ *COMANDOS ACTIVOS*\n\n"
