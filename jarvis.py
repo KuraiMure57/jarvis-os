@@ -4,6 +4,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from dotenv import load_dotenv
@@ -12,13 +13,15 @@ from openai import OpenAI
 
 
 # ============================================================
-# CONFIGURACIÓN GENERAL
+# KURARA OS
+# Núcleo inteligente y orquestador central
 # ============================================================
 
 GEMINI_MODEL = "gemini-3.8-flash"
 OPENROUTER_MODEL = "openrouter/free"
 
 MAX_TOKENS = 4096
+
 MEMORY_MAX_CHARS = 2000
 MEMORY_MAX_OUTPUT_TOKENS = 256
 
@@ -32,27 +35,21 @@ DEFAULT_ASSISTANT_NAME = "Kurara"
 
 IDENTITY_DIRECTIVE_MARKER = "__KURARA_IDENTITY__"
 
+KNOWLEDGE_PREFIX = "CONOCIMIENTO_FIJADO_"
 
-# ============================================================
-# AGENTES ESPECIALIZADOS
-# ============================================================
+AGENT_VIDEO_EDITOR = "Agente Editor de Vídeo"
+AGENT_GAMING = "Agente Experto en Videojuegos"
+AGENT_FINANCE = "Agente Consultor de Inversiones"
+AGENT_ARCHITECT = "Agente Arquitecto de Sistemas de Kurara OS"
 
-AGENT_GAMING = (
-    "Agente Especializado en Mecánicas y Guías de Élite"
-)
-
-AGENT_FINANCE = (
-    "Agente Consultor de Inversiones Avanzadas "
-    "y Gestión de Riesgo"
-)
-
-AGENT_ARCHITECT = (
-    "Agente Arquitecto de Sistemas de Kurara OS"
-)
+VIDEO_EDITOR_PROVIDER = "Kurara (Video Editor)"
+FINANCE_PROVIDER = "Kurara (Finance)"
+GAMING_PROVIDER = "Kurara (Gaming)"
+ARCHITECT_PROVIDER = "Kurara (Architect)"
 
 
 # ============================================================
-# VARIABLES DE ENTORNO
+# ENTORNO
 # ============================================================
 
 load_dotenv()
@@ -80,28 +77,28 @@ TELEGRAM_CHAT_ID = os.getenv(
 # ============================================================
 
 def validate_environment(require_telegram=False):
-    required = {
-        "GEMINI_API_KEY": GEMINI_API_KEY,
-        "OPENROUTER_API_KEY": OPENROUTER_API_KEY,
-        "AIRTABLE_PERSONAL_ACCESS_TOKEN": (
-            AIRTABLE_PERSONAL_ACCESS_TOKEN
-        ),
-        "AIRTABLE_BASE_ID": AIRTABLE_BASE_ID,
-    }
+    missing = []
 
-    if require_telegram:
-        required.update(
-            {
-                "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
-                "TELEGRAM_CHAT_ID": TELEGRAM_CHAT_ID,
-            }
+    if not GEMINI_API_KEY:
+        missing.append("GEMINI_API_KEY")
+
+    if not OPENROUTER_API_KEY:
+        missing.append("OPENROUTER_API_KEY")
+
+    if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
+        missing.append(
+            "AIRTABLE_PERSONAL_ACCESS_TOKEN"
         )
 
-    missing = [
-        name
-        for name, value in required.items()
-        if not value
-    ]
+    if not AIRTABLE_BASE_ID:
+        missing.append("AIRTABLE_BASE_ID")
+
+    if require_telegram:
+        if not TELEGRAM_BOT_TOKEN:
+            missing.append("TELEGRAM_BOT_TOKEN")
+
+        if not TELEGRAM_CHAT_ID:
+            missing.append("TELEGRAM_CHAT_ID")
 
     if missing:
         raise RuntimeError(
@@ -111,29 +108,48 @@ def validate_environment(require_telegram=False):
 
 
 # ============================================================
-# COMPRESOR HEADROOM
+# HEADROOM
 # ============================================================
 
 def compress_prompt(prompt):
-    prompt = str(prompt).strip()
+    """
+    Compresor Headroom ligero.
 
-    if not prompt:
-        return ""
+    Reduce espacios innecesarios y evita que el contexto
+    generado por memoria crezca de forma innecesaria.
+    """
 
-    max_chars = 12000
+    text = str(prompt).strip()
 
-    if len(prompt) <= max_chars:
-        return prompt
-
-    half = max_chars // 2
-
-    return (
-        prompt[:half]
-        + "\n\n"
-        "[CONTENIDO INTERMEDIO COMPRIMIDO POR HEADROOM]"
-        "\n\n"
-        + prompt[-half:]
+    text = re.sub(
+        r"[ \t]+",
+        " ",
+        text,
     )
+
+    text = re.sub(
+        r"\n{3,}",
+        "\n\n",
+        text,
+    )
+
+    if len(text) > MEMORY_MAX_CHARS:
+        text = text[:MEMORY_MAX_CHARS].rstrip()
+
+        last_break = max(
+            text.rfind(". "),
+            text.rfind("\n"),
+            text.rfind("; "),
+        )
+
+        if last_break > int(
+            MEMORY_MAX_CHARS * 0.65
+        ):
+            text = text[:last_break + 1]
+
+        text += "..."
+
+    return text
 
 
 # ============================================================
@@ -141,8 +157,15 @@ def compress_prompt(prompt):
 # ============================================================
 
 def get_airtable_url():
+    """
+    Endpoint API oficial de Airtable.
+
+    Se mantiene Table%201 para evitar problemas con el espacio
+    existente en el nombre de la tabla.
+    """
+
     return (
-        f"https://api.airtable.com/v0/"
+        "https://api.airtable.com/v0/"
         f"{AIRTABLE_BASE_ID}/Table%201"
     )
 
@@ -156,14 +179,31 @@ def get_airtable_headers():
     }
 
 
-def get_airtable_history():
+def airtable_request(
+    method,
+    data=None,
+    params=None,
+):
     url = get_airtable_url()
-    headers = get_airtable_headers()
+
+    if params:
+        url += "?" + urllib.parse.urlencode(
+            params
+        )
+
+    body = None
+
+    if data is not None:
+        body = json.dumps(
+            data,
+            ensure_ascii=False,
+        ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
-        headers=headers,
-        method="GET",
+        data=body,
+        headers=get_airtable_headers(),
+        method=method,
     )
 
     try:
@@ -171,32 +211,151 @@ def get_airtable_history():
             request,
             timeout=30,
         ) as response:
-            data = response.read().decode("utf-8")
-            payload = json.loads(data)
+            raw = response.read().decode(
+                "utf-8"
+            )
 
-        return payload.get("records", [])
+            if not raw:
+                return {}
+
+            return json.loads(raw)
 
     except urllib.error.HTTPError as error:
-        body = error.read().decode(
-            "utf-8",
-            errors="replace",
-        )
+        try:
+            error_body = error.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+        except Exception:
+            error_body = str(error)
 
         raise RuntimeError(
             "Error HTTP de Airtable "
-            f"({error.code}): {body}"
+            f"{error.code}: {error_body}"
         ) from error
 
     except urllib.error.URLError as error:
         raise RuntimeError(
-            f"Error de conexión con Airtable: {error}"
+            "No se pudo conectar con Airtable: "
+            f"{error}"
         ) from error
 
 
-def get_airtable_field(fields, field_name):
-    if not isinstance(fields, dict):
-        return ""
+def get_airtable_history():
+    """
+    Recupera memoria conversacional normal.
 
+    Las memorias fijadas y la identidad se excluyen del historial
+    normal para ahorrar tokens.
+    """
+
+    response = airtable_request(
+        "GET",
+        params={
+            "pageSize": 100,
+        },
+    )
+
+    records = response.get(
+        "records",
+        [],
+    )
+
+    clean_records = []
+
+    for record in records:
+        fields = record.get(
+            "fields",
+            {},
+        )
+
+        consulta = str(
+            fields.get(
+                "consulta",
+                "",
+            )
+        ).strip()
+
+        if not consulta:
+            continue
+
+        if consulta == IDENTITY_DIRECTIVE_MARKER:
+            continue
+
+        if consulta.startswith(
+            KNOWLEDGE_PREFIX
+        ):
+            continue
+
+        clean_records.append(record)
+
+    return clean_records
+
+
+def get_airtable_fixed_knowledge():
+    """
+    Recupera exclusivamente conocimiento fijado.
+
+    Estas entradas funcionan como memoria de largo plazo y no
+    se mezclan con el historial conversacional para ahorrar tokens.
+    """
+
+    response = airtable_request(
+        "GET",
+        params={
+            "pageSize": 100,
+        },
+    )
+
+    records = response.get(
+        "records",
+        [],
+    )
+
+    knowledge = []
+
+    for record in records:
+        fields = record.get(
+            "fields",
+            {},
+        )
+
+        consulta = str(
+            fields.get(
+                "consulta",
+                "",
+            )
+        ).strip()
+
+        respuesta = str(
+            fields.get(
+                "respuesta",
+                "",
+            )
+        ).strip()
+
+        if not consulta.startswith(
+            KNOWLEDGE_PREFIX
+        ):
+            continue
+
+        if not respuesta:
+            continue
+
+        knowledge.append(
+            {
+                "consulta": consulta,
+                "respuesta": respuesta,
+            }
+        )
+
+    return knowledge
+
+
+def get_airtable_field(
+    fields,
+    field_name,
+):
     value = fields.get(
         field_name,
         "",
@@ -205,7 +364,7 @@ def get_airtable_field(fields, field_name):
     if value is None:
         return ""
 
-    return str(value)
+    return str(value).strip()
 
 
 # ============================================================
@@ -222,33 +381,41 @@ def normalize_assistant_name(name):
     )
 
     name = name.strip(
-        " \t\r\n.,!?¡¿:\"'`"
+        " \t\r\n.,:;!?¿¡\"'`"
     )
 
     if not name:
         return DEFAULT_ASSISTANT_NAME
 
-    return name[:80]
+    if len(name) > 60:
+        name = name[:60].rstrip()
+
+    return name
 
 
 def detect_name_change(prompt):
+    text = str(prompt).strip()
+
     patterns = [
-        r"^\s*cambia\s+tu\s+nombre\s+a\s+(.+?)\s*$",
-        r"^\s*ahora\s+te\s+llamas\s+(.+?)\s*$",
-        r"^\s*ll[aá]mate\s+(.+?)\s*$",
+        r"\bcambia\s+tu\s+nombre\s+a\s+(.+)$",
+        r"\bahora\s+te\s+llamas\s+(.+)$",
+        r"\bll[aá]mate\s+(.+)$",
     ]
 
     for pattern in patterns:
-        match = re.match(
+        match = re.search(
             pattern,
-            str(prompt),
+            text,
             flags=re.IGNORECASE,
         )
 
         if match:
-            return normalize_assistant_name(
+            name = normalize_assistant_name(
                 match.group(1)
             )
+
+            if name:
+                return name
 
     return None
 
@@ -267,16 +434,19 @@ def get_latest_assistant_name(history):
             "consulta",
         )
 
-        if consulta == IDENTITY_DIRECTIVE_MARKER:
-            candidate = get_airtable_field(
-                fields,
-                "respuesta",
-            )
+        respuesta = get_airtable_field(
+            fields,
+            "respuesta",
+        )
 
-            if candidate:
-                latest_name = normalize_assistant_name(
-                    candidate
-                )
+        if (
+            consulta
+            == IDENTITY_DIRECTIVE_MARKER
+            and respuesta
+        ):
+            latest_name = normalize_assistant_name(
+                respuesta
+            )
 
     return latest_name
 
@@ -295,13 +465,12 @@ def build_system_prompt(assistant_name):
     )
 
 
-def save_identity_directive(assistant_name):
+def save_identity_directive(
+    assistant_name
+):
     assistant_name = normalize_assistant_name(
         assistant_name
     )
-
-    url = get_airtable_url()
-    headers = get_airtable_headers()
 
     payload = {
         "fields": {
@@ -311,40 +480,10 @@ def save_identity_directive(assistant_name):
         }
     }
 
-    data = json.dumps(
-        payload
-    ).encode("utf-8")
-
-    request = urllib.request.Request(
-        url,
-        data=data,
-        headers=headers,
-        method="POST",
+    airtable_request(
+        "POST",
+        data=payload,
     )
-
-    try:
-        with urllib.request.urlopen(
-            request,
-            timeout=30,
-        ) as response:
-            response.read()
-
-    except urllib.error.HTTPError as error:
-        body = error.read().decode(
-            "utf-8",
-            errors="replace",
-        )
-
-        raise RuntimeError(
-            "Error HTTP guardando identidad en Airtable "
-            f"({error.code}): {body}"
-        ) from error
-
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            "Error de conexión guardando identidad "
-            f"en Airtable: {error}"
-        ) from error
 
 
 # ============================================================
@@ -352,12 +491,21 @@ def save_identity_directive(assistant_name):
 # ============================================================
 
 def condense_history(history):
+    """
+    Condensa las últimas interacciones normales.
+
+    El conocimiento fijado NO entra aquí porque se recupera
+    mediante get_airtable_fixed_knowledge().
+    """
+
     if not history:
-        return ""
+        return "No existe historial previo."
 
-    relevant_records = []
+    recent = history[-12:]
 
-    for record in history:
+    chunks = []
+
+    for record in recent:
         fields = record.get(
             "fields",
             {},
@@ -378,52 +526,421 @@ def condense_history(history):
             "proveedor",
         )
 
-        if (
-            not consulta
-            or consulta == IDENTITY_DIRECTIVE_MARKER
-        ):
+        if not consulta:
             continue
 
-        relevant_records.append(
-            {
-                "consulta": consulta,
-                "respuesta": respuesta,
-                "proveedor": proveedor,
-            }
+        if not respuesta:
+            continue
+
+        chunks.append(
+            (
+                f"Usuario: {consulta}\n"
+                f"Kurara: {respuesta}\n"
+                f"Proveedor: {proveedor}"
+            )
         )
 
-    if not relevant_records:
-        return ""
+    if not chunks:
+        return "No existe historial previo."
 
-    recent = relevant_records[-20:]
+    memory = "\n\n".join(chunks)
 
-    parts = []
+    return compress_prompt(
+        memory
+    )
 
-    for item in recent:
-        consulta = item["consulta"]
-        respuesta = item["respuesta"]
 
-        parts.append(
-            "Usuario: "
-            + consulta
-            + "\n"
-            "Kurara OS: "
-            + respuesta
+def build_fixed_knowledge_context(
+    knowledge,
+    category=None,
+):
+    if not knowledge:
+        return (
+            "No existe conocimiento fijado "
+            "relevante."
         )
 
-    memory = "\n\n".join(parts)
+    selected = []
 
-    if len(memory) <= MEMORY_MAX_CHARS:
-        return memory
+    category_key = None
 
-    return memory[-MEMORY_MAX_CHARS:]
+    if category:
+        category_key = normalize_text_for_agent_selection(
+            category
+        )
+
+    for item in knowledge:
+        consulta = item.get(
+            "consulta",
+            "",
+        )
+        respuesta = item.get(
+            "respuesta",
+            "",
+        )
+
+        if not respuesta:
+            continue
+
+        if category_key:
+            normalized_consulta = (
+                normalize_text_for_agent_selection(
+                    consulta
+                )
+            )
+
+            normalized_category = (
+                normalize_text_for_agent_selection(
+                    category_key
+                )
+            )
+
+            if (
+                normalized_category
+                not in normalized_consulta
+            ):
+                continue
+
+        selected.append(
+            f"{consulta}: {respuesta}"
+        )
+
+    if not selected:
+        return (
+            "No existe conocimiento fijado "
+            "relevante."
+        )
+
+    return compress_prompt(
+        "\n".join(selected)
+    )
+
+
+def build_prompt_with_memory(
+    consulta,
+    memory,
+    system_prompt=None,
+    fixed_knowledge=None,
+    agent_directive=None,
+):
+    sections = []
+
+    if system_prompt:
+        sections.append(
+            "IDENTIDAD DEL SISTEMA:\n"
+            + str(system_prompt)
+        )
+
+    if agent_directive:
+        sections.append(
+            "DIRECTIVA DEL AGENTE:\n"
+            + str(agent_directive)
+        )
+
+    if fixed_knowledge:
+        sections.append(
+            "MEMORIA DE CONOCIMIENTO FIJADO:\n"
+            + str(fixed_knowledge)
+        )
+
+    if memory:
+        sections.append(
+            "MEMORIA CONVERSACIONAL:\n"
+            + str(memory)
+        )
+
+    sections.append(
+        "CONSULTA ACTUAL:\n"
+        + str(consulta)
+    )
+
+    return "\n\n".join(
+        sections
+    )
 
 
 # ============================================================
-# CEREBRO ORQUESTADOR CENTRAL
+# MEMORIA CRUZADA DE VIDEOJUEGOS
 # ============================================================
 
-def normalize_text_for_agent_selection(text):
+def detect_fixed_knowledge_request(
+    prompt
+):
+    normalized = normalize_text_for_agent_selection(
+        prompt
+    )
+
+    triggers = [
+        "memoriza",
+        "memoriza esto",
+        "memoriza lo siguiente",
+        "guarda esto",
+        "guarda lo siguiente",
+        "es mejor de esta manera",
+        "es mejor asi",
+    ]
+
+    return any(
+        trigger in normalized
+        for trigger in triggers
+    )
+
+
+def extract_game_name(
+    prompt,
+    fixed_knowledge=None,
+):
+    normalized = normalize_text_for_agent_selection(
+        prompt
+    )
+
+    known_games = [
+        "warframe",
+        "phasmophobia",
+        "soulframe",
+        "assassin's creed shadows",
+        "assassins creed shadows",
+    ]
+
+    for game in known_games:
+        if game in normalized:
+            return game.upper().replace(
+                "'",
+                "",
+            ).replace(
+                " ",
+                "_",
+            )
+
+    if fixed_knowledge:
+        for item in fixed_knowledge:
+            consulta = str(
+                item.get(
+                    "consulta",
+                    "",
+                )
+            )
+
+            match = re.search(
+                rf"{re.escape(KNOWLEDGE_PREFIX)}([A-Z0-9_]+)",
+                consulta,
+                flags=re.IGNORECASE,
+            )
+
+            if match:
+                return match.group(1).upper()
+
+    return "VIDEOJUEGOS"
+
+
+def clean_fixed_knowledge_text(
+    prompt
+):
+    text = str(prompt).strip()
+
+    patterns = [
+        r"^\s*memoriza\s*[:,]?\s*",
+        r"^\s*guarda\s+esto\s*[:,]?\s*",
+        r"^\s*guarda\s+lo\s+siguiente\s*[:,]?\s*",
+        r"^\s*memoriza\s+esto\s*[:,]?\s*",
+        r"^\s*memoriza\s+lo\s+siguiente\s*[:,]?\s*",
+    ]
+
+    cleaned = text
+
+    for pattern in patterns:
+        cleaned = re.sub(
+            pattern,
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+
+    return cleaned.strip()
+
+
+def save_fixed_knowledge(
+    prompt,
+    game_name,
+):
+    knowledge_text = clean_fixed_knowledge_text(
+        prompt
+    )
+
+    if not knowledge_text:
+        raise RuntimeError(
+            "No se encontró contenido para "
+            "guardar como conocimiento fijado."
+        )
+
+    game_name = (
+        normalize_assistant_name(
+            game_name
+        )
+        .upper()
+        .replace(
+            " ",
+            "_",
+        )
+    )
+
+    label = (
+        f"{KNOWLEDGE_PREFIX}"
+        f"{game_name}"
+    )
+
+    payload = {
+        "fields": {
+            "consulta": label,
+            "respuesta": knowledge_text,
+            "proveedor": GAMING_PROVIDER,
+        }
+    }
+
+    return airtable_request(
+        "POST",
+        data=payload,
+    )
+
+
+# ============================================================
+# AGENTES
+# ============================================================
+
+def build_video_editor_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Editor de Vídeo.\n\n"
+        "SKILL: Automatización.\n\n"
+        "OBJETIVO:\n"
+        "Gestiona solicitudes relacionadas con activación "
+        "de proyectos, clips, Twitch, directos y automatización "
+        "de edición de vídeo.\n\n"
+        "REGLAS OBLIGATORIAS:\n"
+        "1. Responde brevemente y de forma operativa.\n"
+        "2. Confirma la acción solicitada.\n"
+        "3. Simula la llamada a la API de GitHub que "
+        "despertaría los otros repositorios de edición "
+        "de TikTok.\n"
+        "4. No afirmes que una llamada real a GitHub "
+        "ha sido ejecutada si no existe una integración "
+        "real disponible en ese momento.\n"
+        "5. Identifica internamente este agente como "
+        "'Kurara (Video Editor)' para el registro "
+        "de Airtable.\n"
+        "6. No conviertas una solicitud de automatización "
+        "en una explicación extensa."
+    )
+
+
+def build_gaming_agent_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Experto en Videojuegos.\n\n"
+        "SKILL: Consulta y Memoria Cruzada.\n\n"
+        "OBJETIVO:\n"
+        "Responde consultas sobre videojuegos con especial "
+        "atención a optimización, builds, farmeo, misiones, "
+        "niveles, bosses y eficiencia.\n\n"
+        "REGLAS OBLIGATORIAS:\n"
+        "1. Proporciona guías de optimización prácticas.\n"
+        "2. Prioriza eficiencia, recursos, builds, "
+        "progresión y toma de decisiones.\n"
+        "3. Cuando existan varias estrategias, compara "
+        "sus ventajas y limitaciones.\n"
+        "4. Utiliza la memoria de conocimiento fijado "
+        "cuando sea relevante.\n"
+        "5. Si el usuario indica 'memoriza', 'guarda esto' "
+        "o 'es mejor de esta manera', el sistema debe "
+        "persistir el conocimiento como una entrada "
+        "CONOCIMIENTO_FIJADO_[JUEGO].\n"
+        "6. El conocimiento fijado es memoria a largo plazo "
+        "y debe mantenerse separado del historial "
+        "conversacional para ahorrar tokens.\n"
+        "7. No inventes información específica del juego "
+        "cuando no dispongas de datos suficientes.\n"
+        "8. El registro de este agente utiliza "
+        "'Kurara (Gaming)' como proveedor."
+    )
+
+
+def build_finance_agent_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Consultor de Inversiones.\n\n"
+        "SKILL: Análisis de Riesgo.\n\n"
+        "OBJETIVO:\n"
+        "Analiza acciones, ETFs, tickers, mercados, "
+        "rentabilidad, carteras, diversificación y riesgo "
+        "con un enfoque estructurado.\n\n"
+        "REGLAS OBLIGATORIAS:\n"
+        "1. Utiliza tickers reales cuando sean pertinentes.\n"
+        "2. No inventes tickers, precios ni datos de mercado.\n"
+        "3. Cuando corresponda, plantea escenarios "
+        "de rentabilidad conservador, intermedio y optimista, "
+        "dejando claro que son escenarios hipotéticos.\n"
+        "4. Explica la diversificación por activo, sector, "
+        "geografía y concentración cuando sea relevante.\n"
+        "5. Antes de discutir activos de alto riesgo, "
+        "explica explícitamente la volatilidad y el riesgo "
+        "de pérdida de capital.\n"
+        "6. Cuando corresponda, indica que existe posibilidad "
+        "de perder una parte sustancial o la totalidad "
+        "del capital.\n"
+        "7. Distingue hechos, datos conocidos, supuestos "
+        "y escenarios hipotéticos.\n"
+        "8. No presentes una inversión como segura cuando "
+        "exista riesgo de pérdida.\n"
+        "9. Si faltan datos importantes, indícalo.\n"
+        "10. Si la consulta depende de precios o cotizaciones "
+        "actuales, indica que deben verificarse con datos "
+        "de mercado actualizados.\n"
+        "11. El registro de este agente utiliza "
+        "'Kurara (Finance)' como proveedor.\n\n"
+        "FORMATO OBLIGATORIO:\n"
+        "La respuesta debe ser altamente scannable.\n"
+        "Utiliza divisores horizontales '---'.\n"
+        "Utiliza viñetas cortas y directas.\n"
+        "Cada sección debe comenzar con uno de estos emojis "
+        "de anclaje permitidos y únicamente estos: "
+        "✅, ⚠️, 💡, 🔎, 📊, 📈, 📉, 🗒, 🗓, 📅, "
+        "📌, 📖, 🌟, ✨, ➡️.\n"
+        "No utilices otros emojis dentro del análisis "
+        "financiero.\n"
+        "Evita bloques largos de texto cuando una lista "
+        "sea más clara."
+    )
+
+
+def build_architect_agent_directive():
+    return (
+        "AGENTE ESPECIALIZADO: "
+        "Agente Arquitecto de Sistemas de Kurara OS.\n\n"
+        "SKILL: Arquitectura, código, automatización "
+        "y soporte técnico.\n\n"
+        "OBJETIVO:\n"
+        "Resolver problemas técnicos, diseñar sistemas, "
+        "modificar código y coordinar automatizaciones "
+        "de Kurara OS.\n\n"
+        "REGLAS:\n"
+        "1. Prioriza soluciones concretas.\n"
+        "2. Respeta la arquitectura existente.\n"
+        "3. No elimines funcionalidades existentes "
+        "sin una instrucción explícita.\n"
+        "4. Cuando proporciones código solicitado, "
+        "mantén la implementación coherente y completa.\n"
+        "5. No afirmes haber ejecutado una operación externa "
+        "si solo se ha simulado."
+    )
+
+
+# ============================================================
+# NORMALIZACIÓN Y SELECTOR
+# ============================================================
+
+def normalize_text_for_agent_selection(
+    text
+):
     text = str(text).lower()
 
     replacements = {
@@ -444,61 +961,59 @@ def normalize_text_for_agent_selection(text):
     return text
 
 
-def contains_keyword(text, keywords):
+def contains_keyword(
+    text,
+    keywords,
+):
     normalized = normalize_text_for_agent_selection(
         text
     )
 
     return any(
-        keyword in normalized
+        re.search(
+            rf"\b{re.escape(keyword)}\b",
+            normalized,
+        )
         for keyword in keywords
     )
 
 
-def query_requires_technical_agent(text):
+def query_requires_technical_agent(
+    query
+):
     normalized = normalize_text_for_agent_selection(
-        text
+        query
     )
 
     technical_keywords = [
         "codigo",
-        "programar",
-        "programacion",
         "python",
         "script",
+        "programar",
+        "programacion",
+        "github",
+        "api",
+        "workflow",
+        "workflows",
+        "github actions",
         "automatizacion",
         "automatizar",
-        "github",
-        "github actions",
-        "workflow",
-        "api",
-        "telegram bot",
-        "bot",
-        "software",
         "error",
         "bug",
-        "debug",
-        "depurar",
-        "repositorio",
-        "repo",
+        "fallo",
         "archivo",
-        "fichero",
-        "terminal",
-        "comando",
-        "linux",
-        "windows",
-        "configuracion",
-        "configurar",
-        "desarrollo",
-        "desarrollar",
+        "jarvis.py",
+        "kurara.py",
+        "telegram",
+        "airtable",
+        "openrouter",
+        "gemini",
+        "deploy",
+        "repositorio",
+        "repository",
+        "software",
         "sistema",
-        "tecnico",
-        "tecnica",
-        "programa",
-        "json",
-        "yaml",
-        "yml",
-        "automatizar",
+        "arquitectura",
     ]
 
     return any(
@@ -509,31 +1024,47 @@ def query_requires_technical_agent(text):
 
 def select_agent(query):
     """
-    Selector de Agentes del Cerebro Orquestador Central.
+    Cerebro Orquestador Central.
 
     Prioridad:
-    1. Videojuegos
-    2. Inversiones y gestión de riesgo
-    3. Código / automatización / soporte técnico
-    4. Arquitecto como agente generalista por defecto
+    1. Editor de Vídeo / Automatización
+    2. Videojuegos / Memoria Cruzada
+    3. Inversiones / Análisis de Riesgo
+    4. Arquitectura / soporte técnico
+    5. Arquitecto como agente generalista
     """
 
     normalized = normalize_text_for_agent_selection(
         query
     )
 
+    video_editor_keywords = [
+        "activa",
+        "activar",
+        "activar proyecto",
+        "activa proyecto",
+        "proyectos",
+        "proyecto",
+        "clips",
+        "clip",
+        "twitch",
+        "directo",
+    ]
+
     gaming_keywords = [
+        "warframe",
+        "farmear",
+        "farmeo",
         "juego",
         "juegos",
         "mision",
         "misiones",
         "nivel",
         "niveles",
-        "estrategia",
-        "estrategias",
         "build",
         "builds",
         "boss",
+        "bosses",
     ]
 
     finance_keywords = [
@@ -561,7 +1092,6 @@ def select_agent(query):
         "cartera",
         "portfolio",
         "valoracion",
-        "valoracion",
         "capital",
         "volatilidad",
         "finanzas",
@@ -577,17 +1107,36 @@ def select_agent(query):
 
     if contains_keyword(
         normalized,
+        video_editor_keywords,
+    ):
+        return {
+            "name": AGENT_VIDEO_EDITOR,
+            "short_name": "Agente Editor de Vídeo",
+            "category": "video",
+            "provider": VIDEO_EDITOR_PROVIDER,
+            "reason": (
+                "Se detectó una intención de "
+                "automatización de vídeo, clips, "
+                "Twitch, directos o proyectos."
+            ),
+            "directive": build_video_editor_directive(),
+        }
+
+    if contains_keyword(
+        normalized,
         gaming_keywords,
     ):
         return {
             "name": AGENT_GAMING,
-            "short_name": "Agente de Videojuegos",
-            "category": "videojuegos",
+            "short_name": "Agente Experto en Videojuegos",
+            "category": "gaming",
+            "provider": GAMING_PROVIDER,
             "reason": (
-                "Se detectó intención relacionada "
-                "con videojuegos, misiones, niveles, "
-                "estrategias, builds o jefes."
+                "Se detectó una consulta relacionada "
+                "con videojuegos, optimización, "
+                "misiones, builds o bosses."
             ),
+            "directive": build_gaming_agent_directive(),
         }
 
     if contains_keyword(
@@ -596,14 +1145,15 @@ def select_agent(query):
     ):
         return {
             "name": AGENT_FINANCE,
-            "short_name": "Agente de Inversiones",
-            "category": "inversiones",
+            "short_name": "Agente Consultor de Inversiones",
+            "category": "finance",
+            "provider": FINANCE_PROVIDER,
             "reason": (
-                "Se detectó intención relacionada "
-                "con inversiones, acciones, bolsa, "
-                "rentabilidad, mercados, tickers, "
-                "diversificación o gestión de riesgo."
+                "Se detectó una consulta relacionada "
+                "con inversiones, acciones, mercados, "
+                "rentabilidad, tickers o riesgo."
             ),
+            "directive": build_finance_agent_directive(),
         }
 
     if query_requires_technical_agent(
@@ -612,240 +1162,72 @@ def select_agent(query):
         return {
             "name": AGENT_ARCHITECT,
             "short_name": "Agente Arquitecto de Sistemas",
-            "category": "tecnico",
+            "category": "technical",
+            "provider": ARCHITECT_PROVIDER,
             "reason": (
                 "Se detectó una necesidad de código, "
                 "automatización o soporte técnico."
             ),
+            "directive": build_architect_agent_directive(),
         }
 
     return {
         "name": AGENT_ARCHITECT,
         "short_name": "Agente Arquitecto de Sistemas",
         "category": "general",
+        "provider": ARCHITECT_PROVIDER,
         "reason": (
             "No se detectó una intención especializada; "
-            "el Arquitecto de Sistemas actúa como agente "
-            "generalista de Kurara OS."
+            "el Arquitecto de Sistemas actúa como "
+            "agente generalista."
         ),
+        "directive": build_architect_agent_directive(),
     }
 
 
 # ============================================================
-# INSTRUCCIONES DEL AGENTE DE INVERSIONES
+# ORQUESTADOR
 # ============================================================
 
-def build_finance_agent_directive():
+def build_orchestrator_label(
+    agent
+):
     return (
-        "AGENTE ESPECIALIZADO: "
-        "Agente Consultor de Inversiones Avanzadas "
-        "y Gestión de Riesgo.\n\n"
-        "OBJETIVO:\n"
-        "Analiza consultas relacionadas con acciones, "
-        "inversiones, bolsa, mercados, rentabilidad, "
-        "tickers, carteras, ETFs y gestión de riesgo "
-        "con un enfoque estructurado y cuantitativo "
-        "cuando los datos disponibles lo permitan.\n\n"
-        "REGLAS OBLIGATORIAS:\n"
-        "1. Da ejemplos concretos utilizando tickers "
-        "reales cuando sean pertinentes. No inventes "
-        "tickers ni datos de mercado.\n"
-        "2. Cuando corresponda, plantea escenarios "
-        "de rentabilidad diferenciando escenarios "
-        "conservador, intermedio y optimista, dejando "
-        "claro que son escenarios hipotéticos y no "
-        "predicciones garantizadas.\n"
-        "3. Explica siempre el framing de diversificación: "
-        "concentración, exposición sectorial, geográfica, "
-        "por activo y correlación cuando sea relevante.\n"
-        "4. Antes de discutir activos de alto riesgo, "
-        "explica explícitamente el riesgo de volatilidad "
-        "y la posibilidad de pérdida de capital, incluyendo "
-        "la posibilidad de perder una parte sustancial o "
-        "la totalidad del capital cuando corresponda.\n"
-        "5. No presentes una inversión como segura cuando "
-        "exista riesgo de pérdida.\n"
-        "6. Distingue hechos, datos conocidos, supuestos "
-        "y escenarios hipotéticos.\n"
-        "7. Si faltan datos importantes, indícalo y evita "
-        "fabricar cifras.\n"
-        "8. Prioriza la comprensión del riesgo, la "
-        "diversificación y el horizonte temporal antes "
-        "de discutir posibles activos.\n"
-        "9. Cuando la consulta dependa de precios, "
-        "cotizaciones o información actual, deja claro "
-        "que esos datos deben verificarse con información "
-        "de mercado actualizada antes de tomar decisiones.\n\n"
-        "FORMATO OBLIGATORIO DE RESPUESTA:\n"
-        "La respuesta debe ser altamente scannable.\n"
-        "Utiliza divisores horizontales '---' entre "
-        "secciones.\n"
-        "Utiliza viñetas cortas y directas.\n"
-        "Cada sección debe comenzar con uno de estos "
-        "emojis de anclaje permitidos y únicamente "
-        "estos: "
-        "✅, ⚠️, 💡, 🔎, 📊, 📈, 📉, 🗒, 🗓, 📅, "
-        "📌, 📖, 🌟, ✨, ➡️.\n"
-        "No utilices otros emojis dentro de las secciones "
-        "del análisis financiero.\n"
-        "Evita bloques largos de texto cuando una lista "
-        "sea más clara.\n"
-        "La estructura debe facilitar una lectura rápida "
-        "desde Telegram o móvil."
-    )
-
-
-def build_gaming_agent_directive():
-    return (
-        "AGENTE ESPECIALIZADO: "
-        "Agente Especializado en Mecánicas y Guías de Élite.\n\n"
-        "OBJETIVO:\n"
-        "Resolver consultas de videojuegos, mecánicas, "
-        "misiones, niveles, builds, estrategias y jefes "
-        "con respuestas prácticas y orientadas a la acción.\n\n"
-        "Prioriza pasos concretos, configuraciones, "
-        "mecánicas relevantes y recomendaciones útiles "
-        "para avanzar en el juego."
-    )
-
-
-def build_architect_agent_directive():
-    return (
-        "AGENTE ESPECIALIZADO: "
-        "Agente Arquitecto de Sistemas de Kurara OS.\n\n"
-        "OBJETIVO:\n"
-        "Resolver consultas de código, automatización, "
-        "GitHub, APIs, bots, workflows y soporte técnico "
-        "general.\n\n"
-        "Prioriza soluciones robustas, mantenibles y "
-        "compatibles con la arquitectura existente "
-        "de Kurara OS.\n\n"
-        "Cuando se solicite modificar código, conserva "
-        "las capacidades existentes salvo que el usuario "
-        "indique expresamente lo contrario."
-    )
-
-
-def build_orchestrator_directive(agent):
-    if agent["category"] == "inversiones":
-        specialized_directive = (
-            build_finance_agent_directive()
-        )
-
-    elif agent["category"] == "videojuegos":
-        specialized_directive = (
-            build_gaming_agent_directive()
-        )
-
-    else:
-        specialized_directive = (
-            build_architect_agent_directive()
-        )
-
-    return (
-        "ERES PARTE DEL CEREBRO ORQUESTADOR CENTRAL "
-        "DE KURARA OS.\n\n"
-        f"AGENTE ASIGNADO: {agent['name']}\n"
-        f"ÁREA: {agent['category']}\n\n"
-        + specialized_directive
-        + "\n\n"
-        "RESOLUCIÓN:\n"
-        "Resuelve la consulta como el agente "
-        "especializado asignado. Mantén el contexto "
-        "de Kurara OS y responde de forma práctica, "
-        "precisa y directamente útil.\n\n"
-        "No inventes capacidades que no estén disponibles. "
-        "Si una acción externa todavía no está implementada, "
-        "indícalo claramente y proporciona la alternativa "
-        "más útil que puedas realizar."
+        "[🧠 Orquestador] "
+        "Tarea asignada al "
+        f"{agent['short_name']}"
     )
 
 
 def build_orchestrated_prompt(
     consulta,
-    memory,
+    agent,
     system_prompt,
-    agent,
-):
-    sections = [
-        "DIRECTIVA DEL SISTEMA:",
-        system_prompt,
-        "",
-        "DIRECTIVA DEL ORQUESTADOR:",
-        build_orchestrator_directive(agent),
-    ]
-
-    if memory:
-        sections.extend(
-            [
-                "",
-                "MEMORIA RELEVANTE:",
-                memory,
-            ]
-        )
-
-    sections.extend(
-        [
-            "",
-            "CONSULTA ACTUAL:",
-            str(consulta),
-        ]
-    )
-
-    return "\n".join(sections)
-
-
-def build_orchestrator_label(agent):
-    return (
-        f"[🧠 Orquestador] "
-        f"Tarea asignada al {agent['short_name']}"
-    )
-
-
-def format_orchestrated_response(
-    response,
-    agent,
+    memory,
+    fixed_knowledge,
 ):
     label = build_orchestrator_label(
         agent
     )
 
-    return (
-        label
-        + "\n\n"
-        + str(response).strip()
+    prompt = (
+        f"{label}\n\n"
+        f"Motivo de asignación: "
+        f"{agent['reason']}\n\n"
+        "Sigue estrictamente la directiva del agente "
+        "especializado.\n\n"
+        f"{build_prompt_with_memory(\n"
+        f"    consulta,\n"
+        f"    memory,\n"
+        f"    system_prompt=system_prompt,\n"
+        f"    fixed_knowledge=fixed_knowledge,\n"
+        f"    agent_directive=agent['directive'],\n"
+        f")}"
     )
 
-
-# ============================================================
-# CONSTRUCCIÓN DEL PROMPT
-# ============================================================
-
-def build_prompt_with_memory(
-    consulta,
-    memory,
-    system_prompt=None,
-):
-    sections = []
-
-    if system_prompt:
-        sections.append(
-            "DIRECTIVA DEL SISTEMA:\n"
-            + system_prompt
-        )
-
-    if memory:
-        sections.append(
-            "MEMORIA RELEVANTE:\n"
-            + memory
-        )
-
-    sections.append(
-        "CONSULTA ACTUAL:\n"
-        + str(consulta)
+    return compress_prompt(
+        prompt
     )
-
-    return "\n\n".join(sections)
 
 
 # ============================================================
@@ -947,7 +1329,7 @@ def ask_openrouter(
 
 
 # ============================================================
-# ROUTER DE PROVEEDORES
+# ROUTER CENTRAL
 # ============================================================
 
 def ask_jarvis(
@@ -957,33 +1339,30 @@ def ask_jarvis(
     gemini_error = None
 
     try:
-        response = ask_gemini(
-            prompt,
-            system_prompt=system_prompt,
+        return (
+            ask_gemini(
+                prompt,
+                system_prompt=system_prompt,
+            ),
+            "Gemini",
         )
-
-        return response, "gemini"
 
     except Exception as error:
         gemini_error = error
 
         print(
             "[Kurara OS] Gemini falló. "
-            "Activando fallback OpenRouter..."
-        )
-
-        print(
-            "[Kurara OS] Error Gemini:",
-            repr(error),
+            "Activando fallback OpenRouter."
         )
 
     try:
-        response = ask_openrouter(
-            prompt,
-            system_prompt=system_prompt,
+        return (
+            ask_openrouter(
+                prompt,
+                system_prompt=system_prompt,
+            ),
+            "OpenRouter",
         )
-
-        return response, "openrouter"
 
     except Exception as openrouter_error:
         raise RuntimeError(
@@ -994,7 +1373,7 @@ def ask_jarvis(
 
 
 # ============================================================
-# PERSISTENCIA DE CONSULTAS
+# PERSISTENCIA DE RESPUESTAS
 # ============================================================
 
 def save_to_airtable(
@@ -1002,9 +1381,6 @@ def save_to_airtable(
     respuesta,
     proveedor,
 ):
-    url = get_airtable_url()
-    headers = get_airtable_headers()
-
     payload = {
         "fields": {
             "consulta": str(consulta),
@@ -1013,57 +1389,114 @@ def save_to_airtable(
         }
     }
 
-    data = json.dumps(
-        payload
-    ).encode("utf-8")
-
-    request = urllib.request.Request(
-        url,
-        data=data,
-        headers=headers,
-        method="POST",
+    return airtable_request(
+        "POST",
+        data=payload,
     )
 
-    try:
-        with urllib.request.urlopen(
-            request,
-            timeout=30,
-        ) as response:
-            response.read()
 
-    except urllib.error.HTTPError as error:
-        body = error.read().decode(
-            "utf-8",
-            errors="replace",
+# ============================================================
+# SIMULACIÓN DE GITHUB PARA EDITOR DE VÍDEO
+# ============================================================
+
+def simulate_github_video_activation(
+    project_name
+):
+    project_name = str(
+        project_name
+    ).strip()
+
+    if not project_name:
+        project_name = "proyecto_de_video"
+
+    print(
+        "[Kurara OS] Simulación de conexión "
+        "con la API de GitHub."
+    )
+
+    print(
+        "[Kurara OS] Preparando workflow del proyecto: "
+        f"{project_name}"
+    )
+
+    print(
+        "[Kurara OS] Simulación: dispatch del workflow "
+        "para despertar los repositorios de edición "
+        "de TikTok."
+    )
+
+    return (
+        "[Kurara OS] Acción confirmada.\n"
+        f"Proyecto: {project_name}\n"
+        "Simulación de API de GitHub preparada para "
+        "despertar los repositorios de edición de TikTok."
+    )
+
+
+def extract_video_project_name(
+    prompt
+):
+    text = str(prompt).strip()
+
+    patterns = [
+        r"(?:proyecto|project)\s*[:=]?\s+(.+)$",
+        r"(?:activa|activar)\s+(.+)$",
+    ]
+
+    for pattern in patterns:
+        match = re.search(
+            pattern,
+            text,
+            flags=re.IGNORECASE,
         )
 
-        raise RuntimeError(
-            "Error HTTP guardando en Airtable "
-            f"({error.code}): {body}"
-        ) from error
+        if match:
+            project = match.group(1).strip()
 
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            "Error de conexión guardando en Airtable: "
-            f"{error}"
-        ) from error
+            if project:
+                return project
+
+    return "proyecto_de_video"
 
 
 # ============================================================
-# PROCESAMIENTO PRINCIPAL DE KURARA OS
+# PROCESAMIENTO ESPECÍFICO DEL EDITOR DE VÍDEO
 # ============================================================
 
-def process_jarvis_query(consulta):
-    consulta = str(consulta).strip()
+def process_video_editor_request(
+    consulta
+):
+    project_name = extract_video_project_name(
+        consulta
+    )
+
+    response = simulate_github_video_activation(
+        project_name
+    )
+
+    return (
+        response,
+        VIDEO_EDITOR_PROVIDER,
+    )
+
+
+# ============================================================
+# PROCESAMIENTO PRINCIPAL
+# ============================================================
+
+def process_jarvis_query(
+    consulta
+):
+    validate_environment()
+
+    consulta = str(
+        consulta
+    ).strip()
 
     if not consulta:
         raise ValueError(
             "La consulta no puede estar vacía."
         )
-
-    # ========================================================
-    # 1. CARGAR MEMORIA E IDENTIDAD
-    # ========================================================
 
     history = get_airtable_history()
 
@@ -1088,106 +1521,136 @@ def process_jarvis_query(consulta):
         assistant_name
     )
 
-    memory = condense_history(
-        history
-    )
-
-    # ========================================================
-    # 2. SELECTOR DE AGENTES
-    # ========================================================
-
     agent = select_agent(
         consulta
     )
 
-    print(
-        "[Kurara OS] Cerebro Orquestador Central:"
+    fixed_knowledge = (
+        get_airtable_fixed_knowledge()
     )
 
-    print(
-        "[Kurara OS] Agente seleccionado:",
-        agent["name"],
+    if agent["category"] == "video":
+        response, provider = (
+            process_video_editor_request(
+                consulta
+            )
+        )
+
+        save_to_airtable(
+            consulta,
+            response,
+            provider,
+        )
+
+        return response
+
+    if agent["category"] == "gaming":
+        if detect_fixed_knowledge_request(
+            consulta
+        ):
+            game_name = extract_game_name(
+                consulta,
+                fixed_knowledge=fixed_knowledge,
+            )
+
+            save_fixed_knowledge(
+                consulta,
+                game_name,
+            )
+
+            response = (
+                "Conocimiento fijado correctamente.\n"
+                f"Etiqueta: {KNOWLEDGE_PREFIX}"
+                f"{game_name}\n"
+                "Quedará disponible como memoria "
+                "de largo plazo para futuras consultas."
+            )
+
+            save_to_airtable(
+                consulta,
+                response,
+                GAMING_PROVIDER,
+            )
+
+            return response
+
+    memory = condense_history(
+        history
     )
 
-    print(
-        "[Kurara OS] Motivo:",
-        agent["reason"],
+    fixed_context = build_fixed_knowledge_context(
+        fixed_knowledge,
+        category=(
+            "WARFRAME"
+            if agent["category"] == "gaming"
+            else None
+        ),
     )
 
-    # ========================================================
-    # 3. CONSTRUIR PROMPT ORQUESTADO
-    # ========================================================
-
-    prompt = build_orchestrated_prompt(
-        consulta=consulta,
-        memory=memory,
-        system_prompt=system_prompt,
-        agent=agent,
-    )
-
-    prompt = compress_prompt(
-        prompt
-    )
-
-    # ========================================================
-    # 4. EJECUTAR MEDIANTE GEMINI / OPENROUTER
-    # ========================================================
-
-    respuesta, proveedor = ask_jarvis(
-        prompt,
-        system_prompt=system_prompt,
-    )
-
-    # ========================================================
-    # 5. AÑADIR ETIQUETA DEL ORQUESTADOR
-    # ========================================================
-
-    respuesta_final = format_orchestrated_response(
-        respuesta,
+    final_prompt = build_orchestrated_prompt(
+        consulta,
         agent,
+        system_prompt,
+        memory,
+        fixed_context,
     )
 
-    # ========================================================
-    # 6. PERSISTIR CONSULTA Y RESPUESTA
-    # ========================================================
+    response, provider = ask_jarvis(
+        final_prompt,
+        system_prompt=system_prompt,
+    )
+
+    if agent["category"] == "finance":
+        persistence_provider = FINANCE_PROVIDER
+
+    elif agent["category"] == "video":
+        persistence_provider = VIDEO_EDITOR_PROVIDER
+
+    elif agent["category"] == "gaming":
+        persistence_provider = GAMING_PROVIDER
+
+    else:
+        persistence_provider = ARCHITECT_PROVIDER
 
     save_to_airtable(
         consulta,
-        respuesta_final,
-        proveedor,
+        response,
+        persistence_provider,
     )
 
-    return respuesta_final
+    return response
 
 
 # ============================================================
-# TELEGRAM API
+# TELEGRAM
 # ============================================================
 
 def telegram_api_call(
     method,
     payload=None,
 ):
-    validate_environment(
-        require_telegram=True
-    )
+    if not TELEGRAM_BOT_TOKEN:
+        raise RuntimeError(
+            "TELEGRAM_BOT_TOKEN no está configurado."
+        )
 
     url = (
-        TELEGRAM_API_URL
-        + TELEGRAM_BOT_TOKEN
-        + "/"
-        + method
+        f"{TELEGRAM_API_URL}"
+        f"{TELEGRAM_BOT_TOKEN}/"
+        f"{method}"
     )
 
-    payload = payload or {}
+    body = None
 
-    data = json.dumps(
-        payload
-    ).encode("utf-8")
+    if payload is not None:
+        body = json.dumps(
+            payload,
+            ensure_ascii=False,
+        ).encode("utf-8")
 
     request = urllib.request.Request(
         url,
-        data=data,
+        data=body,
         headers={
             "Content-Type": "application/json",
         },
@@ -1203,30 +1666,28 @@ def telegram_api_call(
                 "utf-8"
             )
 
-        result = json.loads(raw)
+            if not raw:
+                return {}
 
-        if not result.get("ok"):
-            raise RuntimeError(
-                "Telegram API devolvió un error: "
-                + raw
-            )
-
-        return result.get("result")
+            return json.loads(raw)
 
     except urllib.error.HTTPError as error:
-        body = error.read().decode(
-            "utf-8",
-            errors="replace",
-        )
+        try:
+            body_text = error.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+        except Exception:
+            body_text = str(error)
 
         raise RuntimeError(
             "Error HTTP de Telegram "
-            f"({error.code}): {body}"
+            f"{error.code}: {body_text}"
         ) from error
 
     except urllib.error.URLError as error:
         raise RuntimeError(
-            "Error de conexión con Telegram: "
+            "No se pudo conectar con Telegram: "
             f"{error}"
         ) from error
 
@@ -1251,7 +1712,7 @@ def telegram_send_message(
 
 
 # ============================================================
-# COMANDOS NATIVOS DE KURARA OS
+# TELEGRAM COMMANDS
 # ============================================================
 
 def telegram_help_message():
@@ -1262,39 +1723,40 @@ def telegram_help_message():
         "╚══════════════════════════════╝\n\n"
         "🧠 *CAPACIDADES ACTIVAS*\n\n"
         "• Cerebro Orquestador Central\n"
-        "• Selector automático de agentes\n"
-        "• Agente de Videojuegos\n"
-        "• Agente de Inversiones Avanzadas\n"
-        "• Agente de Gestión de Riesgo\n"
+        "• Agente Editor de Vídeo\n"
+        "• Agente Experto en Videojuegos\n"
+        "• Agente Consultor de Inversiones\n"
         "• Agente Arquitecto de Sistemas\n"
         "• Gemini como proveedor principal\n"
         "• OpenRouter como fallback\n"
         "• Router automático entre proveedores\n"
         "• Memoria persistente mediante Airtable\n"
+        "• Memoria de conocimiento fijado\n"
         "• Compresión de contexto Headroom\n"
         "• Identidad dinámica de Kurara OS\n"
         "• Procesamiento de consultas por Telegram\n"
-        "• Analizador nativo de comandos\n"
-        "• Ejecución de comandos del sistema\n\n"
+        "• Analizador nativo de comandos\n\n"
         "⚙️ *COMANDOS ACTIVOS*\n\n"
         "*/help*\n"
-        "Muestra esta ayuda y el listado de comandos "
-        "activos.\n\n"
+        "Muestra esta ayuda.\n\n"
         "*/ayuda*\n"
-        "Alias de `/help`. Muestra esta misma ayuda.\n\n"
+        "Alias de `/help`.\n\n"
         "*/ejecutar [nombre_proyecto]*\n"
         "Intercepta el nombre del proyecto y prepara "
         "la ejecución remota mediante la integración "
         "con GitHub.\n\n"
         "🧠 *ORQUESTACIÓN AUTOMÁTICA*\n\n"
-        "Las consultas normales se analizan "
-        "automáticamente y se asignan al agente "
-        "especializado correspondiente."
+        "Las consultas normales se analizan automáticamente "
+        "y se asignan al agente especializado correspondiente."
     )
 
 
-def parse_telegram_command(text):
-    text = str(text).strip()
+def parse_telegram_command(
+    text
+):
+    text = str(
+        text
+    ).strip()
 
     if not text.startswith("/"):
         return None, []
@@ -1322,8 +1784,10 @@ def handle_telegram_command(
     chat_id,
     text,
 ):
-    command, arguments = parse_telegram_command(
-        text
+    command, arguments = (
+        parse_telegram_command(
+            text
+        )
     )
 
     if command in (
@@ -1389,11 +1853,16 @@ def handle_telegram_command(
 
 
 # ============================================================
-# PROCESAMIENTO DE MENSAJES DE TELEGRAM
+# TELEGRAM MESSAGE PROCESSING
 # ============================================================
 
-def process_telegram_message(message):
-    if not isinstance(message, dict):
+def process_telegram_message(
+    message
+):
+    if not isinstance(
+        message,
+        dict,
+    ):
         return
 
     chat = message.get(
@@ -1401,16 +1870,16 @@ def process_telegram_message(message):
         {},
     )
 
-    chat_id = chat.get("id")
+    chat_id = chat.get(
+        "id"
+    )
 
     if chat_id is None:
         return
 
-    # ========================================================
-    # SEGURIDAD: SOLO CHAT AUTORIZADO
-    # ========================================================
-
-    if str(chat_id) != str(TELEGRAM_CHAT_ID):
+    if str(chat_id) != str(
+        TELEGRAM_CHAT_ID
+    ):
         print(
             "[Kurara OS] Mensaje rechazado: "
             "chat_id no autorizado:",
@@ -1427,14 +1896,9 @@ def process_telegram_message(message):
     if not text:
         return
 
-    text = str(text).strip()
-
-    if not text:
-        return
-
-    # ========================================================
-    # COMANDOS DEL SISTEMA
-    # ========================================================
+    text = str(
+        text
+    ).strip()
 
     if text.startswith("/"):
         handle_telegram_command(
@@ -1444,48 +1908,46 @@ def process_telegram_message(message):
 
         return
 
-    # ========================================================
-    # CONSULTA NORMAL AL ORQUESTADOR CENTRAL
-    # ========================================================
-
     try:
-        respuesta = process_jarvis_query(
+        telegram_send_message(
+            chat_id,
+            (
+                "[🧠 Orquestador] "
+                "Analizando la consulta..."
+            ),
+        )
+
+        response = process_jarvis_query(
             text
         )
 
         telegram_send_message(
             chat_id,
-            respuesta,
+            response,
         )
 
     except Exception as error:
-        error_message = (
-            "❌ Kurara OS ha encontrado un error.\n\n"
-            f"{error}"
-        )
-
-        print(
-            "[Kurara OS] Error procesando "
-            "mensaje de Telegram:",
-            repr(error),
+        error_text = (
+            "⚠️ *Error en Kurara OS*\n\n"
+            f"`{str(error)[:3500]}`"
         )
 
         try:
             telegram_send_message(
                 chat_id,
-                error_message,
+                error_text,
+                parse_mode="Markdown",
             )
-
         except Exception as telegram_error:
             print(
-                "[Kurara OS] No se pudo enviar "
-                "el error por Telegram:",
-                repr(telegram_error),
+                "[Kurara OS] Error enviando "
+                "el error a Telegram:",
+                telegram_error,
             )
 
 
 # ============================================================
-# BOT DE TELEGRAM
+# TELEGRAM BOT LOOP
 # ============================================================
 
 def run_telegram_bot():
@@ -1497,22 +1959,13 @@ def run_telegram_bot():
         "[Kurara OS] Bot de Telegram iniciado."
     )
 
-    print(
-        "[Kurara OS] Chat autorizado:",
-        TELEGRAM_CHAT_ID,
-    )
-
-    print(
-        "[Kurara OS] Cerebro Orquestador Central activo."
-    )
-
     offset = None
 
     while True:
         payload = {
             "timeout": TELEGRAM_POLL_TIMEOUT,
             "allowed_updates": [
-                "message"
+                "message",
             ],
         }
 
@@ -1520,21 +1973,39 @@ def run_telegram_bot():
             payload["offset"] = offset
 
         try:
-            updates = telegram_api_call(
+            result = telegram_api_call(
                 "getUpdates",
                 payload,
             )
 
-            if not updates:
-                continue
-
-            for update in updates:
-                update_id = update.get(
-                    "update_id"
+            if not result.get(
+                "ok",
+                False,
+            ):
+                print(
+                    "[Kurara OS] Telegram devolvió "
+                    "una respuesta no válida."
                 )
 
-                if update_id is not None:
-                    offset = update_id + 1
+                time.sleep(3)
+
+                continue
+
+            updates = result.get(
+                "result",
+                [],
+            )
+
+            for update in updates:
+                offset = (
+                    int(
+                        update.get(
+                            "update_id",
+                            0,
+                        )
+                    )
+                    + 1
+                )
 
                 message = update.get(
                     "message"
@@ -1556,56 +2027,45 @@ def run_telegram_bot():
             print(
                 "[Kurara OS] Error en polling "
                 "de Telegram:",
-                repr(error),
+                error,
             )
 
             time.sleep(5)
 
 
 # ============================================================
-# MAIN
+# CLI
 # ============================================================
 
 def main():
-    validate_environment()
+    if len(sys.argv) > 1:
+        consulta = " ".join(
+            sys.argv[1:]
+        ).strip()
 
-    if len(sys.argv) == 1:
-        if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
-            run_telegram_bot()
-            return
+        if not consulta:
+            raise RuntimeError(
+                "La consulta recibida está vacía."
+            )
 
-        print(
-            "Kurara OS está configurado correctamente, "
-            "pero no se proporcionó ninguna consulta."
-        )
-
-        return
-
-    consulta = " ".join(
-        sys.argv[1:]
-    ).strip()
-
-    if not consulta:
-        print(
-            "Kurara OS: consulta vacía."
-        )
-
-        return
-
-    try:
-        respuesta = process_jarvis_query(
+        response = process_jarvis_query(
             consulta
         )
 
-        print(respuesta)
+        print(response)
 
-    except Exception as error:
-        print(
-            "[Kurara OS] Error:",
-            str(error),
-        )
+        return
 
-        raise
+    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+        run_telegram_bot()
+
+        return
+
+    print(
+        "Kurara OS necesita una consulta.\n"
+        "Uso:\n"
+        'python jarvis.py "Tu consulta aquí"'
+    )
 
 
 # ============================================================
@@ -1613,4 +2073,19 @@ def main():
 # ============================================================
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+
+    except KeyboardInterrupt:
+        print(
+            "\n[Kurara OS] Proceso detenido."
+        )
+        sys.exit(0)
+
+    except Exception as error:
+        print(
+            "[Kurara OS] ERROR:",
+            str(error),
+            file=sys.stderr,
+        )
+        sys.exit(1)
