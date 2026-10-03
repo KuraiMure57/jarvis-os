@@ -95,6 +95,7 @@ La arquitectura conceptual de Kurara OS es:
                               ▼
                        FUTURO PANEL
                       DE MISSION CONTROL
+                      
 ## 4. Mission Control
 ### 4.1 Concepto
 
@@ -310,25 +311,25 @@ Agente especializado en automatización audiovisual.
 
 Su objetivo principal es automatizar el flujo:
 
-Twitch
-   ↓
-Clip
-   ↓
-Descarga / procesamiento
-   ↓
-Edición
-   ↓
-Formato vertical
-   ↓
-Subtítulos
-   ↓
-Título / Hook / Descripción
-   ↓
-Hashtags
-   ↓
-Revisión
-   ↓
-TikTok
+            Twitch
+               ↓
+              Clip
+               ↓
+      Descarga / procesamiento
+               ↓
+            Edición
+               ↓
+        Formato vertical
+               ↓
+            Subtítulos
+               ↓  
+    Título / Hook / Descripción
+               ↓
+            Hashtags
+               ↓
+            Revisión
+               ↓
+            TikTok
 
 Responsabilidades
 
@@ -380,20 +381,20 @@ Su objetivo es convertirse en el agente encargado de operaciones técnicas que r
 
 Arquitectura conceptual:
 
-Kurara
-   ↓
-Mission Control
-   ↓
-⚙️ Systems & IoT
-   ↓
-┌─────────────────────────┐
-│ Sistemas remotos        │
-│ Servidores              │
-│ Software                │
-│ IoT                     │
-│ Automatizaciones        │
-│ Instalaciones           │
-└─────────────────────────┘
+             Kurara
+               ↓
+         Mission Control
+               ↓
+        ⚙️ Systems & IoT
+               ↓
+    ┌─────────────────────────┐
+    │ Sistemas remotos        │
+    │ Servidores              │
+    │ Software                │
+    │ IoT                     │
+    │ Automatizaciones        │
+    │ Instalaciones           │
+    └─────────────────────────┘
 
 ## 10. Comunicación entre agentes
 
@@ -407,13 +408,13 @@ Ejemplo:
 
 Puede dividirse en:
 
-Mission Control
-      │
-      ├──► 🎮 Kurara (Games)
-      │       └── analiza el contenido de Warframe
-      │
-      └──► 🎬 Kurara (Video Editor)
-              └── procesa y prepara el clip
+    Mission Control
+          │
+          ├──► 🎮 Kurara (Games)
+          │       └── analiza el contenido de Warframe
+          │
+          └──► 🎬 Kurara (Video Editor)
+                  └── procesa y prepara el clip
 
 El objetivo es que el usuario vea una única entidad:
 
@@ -443,8 +444,8 @@ Cada agente puede disponer de memoria específica de su dominio.
 
 Ejemplo:
 
-🎮 Games
-   └── Airtable
+    🎮 Games
+       └── Airtable
 
 La memoria especializada debe utilizarse únicamente cuando sea relevante para la misión.
 
@@ -469,23 +470,23 @@ Cuando sea posible, debe preferirse la biblioteca estándar de Python (urllib.re
 
 El flujo conceptual de memoria es:
 
-Petición
-   ↓
-Mission Control
-   ↓
-Identificación del agente
-   ↓
-Consulta de memoria especializada
-   ↓
-Contexto relevante
-   ↓
-LLM
-   ↓
-Resultado
-   ↓
-Nueva información útil
-   ↓
-Memoria
+                Petición
+                   ↓
+            Mission Control
+                   ↓
+        Identificación del agente
+                   ↓
+    Consulta de memoria especializada
+                   ↓
+            Contexto relevante
+                   ↓
+                  LLM
+                   ↓
+              Resultado
+                   ↓
+          Nueva información útil
+                   ↓
+                Memoria
 
 La memoria debe priorizar:
 
@@ -526,15 +527,15 @@ La arquitectura mantiene un sistema de routing entre proveedores.
 
 Conceptualmente:
 
-Usuario
-   ↓
-MARK 1
-   ↓
-Router
-   ├──► Gemini
-   │
-   └──► OpenRouter
-           └──► openrouter/free
+    Usuario
+       ↓
+    MARK 1
+       ↓
+    Router
+       ├──► Gemini
+       │
+       └──► OpenRouter
+               └──► openrouter/free
 
 El cambio de proveedor debe ser transparente para el resto del sistema.
 
@@ -584,26 +585,26 @@ MEMORY_WRITE
 
 Arquitectura futura:
 
-Kurara OS
-     │
-     ▼
-Mission Control
-     │
-     ├── Agent
-     ├── Memory
-     └── Tool
-             │
-             ▼
-       Telemetría
-             │
-             ▼
-    N8N_WEBHOOK_URL
-             │
-             ▼
-            n8n
-             │
-             ▼
-   CABINA DE MANDOS VISUAL
+    Kurara OS
+         │
+         ▼
+    Mission Control
+         │
+         ├── Agent
+         ├── Memory
+         └── Tool
+                 │
+                 ▼
+           Telemetría
+                 │
+                 ▼
+        N8N_WEBHOOK_URL
+                 │
+                 ▼
+                n8n
+                 │
+                 ▼
+       CABINA DE MANDOS VISUAL
 
 La telemetría debe mantenerse separada de la lógica principal para que un fallo de n8n no rompa el funcionamiento del sistema.
 
@@ -631,17 +632,17 @@ Se considera una evolución posterior.
 
 Kurara OS debe mantener una separación clara entre:
 
-RAZONAMIENTO
-      ↓
-DECISIÓN
-      ↓
-SELECCIÓN DE HERRAMIENTA
-      ↓
-EJECUCIÓN
-      ↓
-RESULTADO
-      ↓
-MEMORIA / TELEMETRÍA
+         RAZONAMIENTO
+              ↓
+           DECISIÓN
+              ↓
+    SELECCIÓN DE HERRAMIENTA
+              ↓
+          EJECUCIÓN
+              ↓
+          RESULTADO
+              ↓
+      MEMORIA / TELEMETRÍA
 
 El LLM puede decidir qué debe hacerse.
 
@@ -653,29 +654,29 @@ El agente especializado aporta conocimiento de dominio.
 
 ## 20. Flujo completo de una misión
 
-1. Usuario
-      ↓
-2. MARK 1
-      ↓
-3. Mission Control
-      ↓
-4. Selector semántico
-      ↓
-5. Selección de agente
-      ↓
-6. Recuperación de memoria
-      ↓
-7. Planificación
-      ↓
-8. Herramientas
-      ↓
-9. Ejecución
-      ↓
-10. Validación
-      ↓
-11. Respuesta
-      ↓
-12. Memoria / Telemetría
+    1. Usuario
+          ↓
+    2. MARK 1
+          ↓
+    3. Mission Control
+          ↓
+    4. Selector semántico
+          ↓
+    5. Selección de agente
+          ↓
+    6. Recuperación de memoria
+          ↓
+    7. Planificación
+          ↓
+    8. Herramientas
+          ↓
+    9. Ejecución
+          ↓
+    10. Validación
+          ↓
+    11. Respuesta
+          ↓
+    12. Memoria / Telemetría
 
 ## 21. GitHub Actions
 
@@ -683,19 +684,19 @@ GitHub Actions continúa siendo el mecanismo principal de ejecución automatizad
 
 Workflow conceptual:
 
-Usuario
-   ↓
-GitHub Actions
-   ↓
-MARK 1
-   ↓
-Mission Control
-   ↓
-Agente
-   ↓
-Herramientas
-   ↓
-Resultado
+    Usuario
+       ↓
+    GitHub Actions
+       ↓
+    MARK 1
+       ↓
+    Mission Control
+       ↓
+    Agente
+       ↓
+    Herramientas
+       ↓
+    Resultado
 
 El sistema debe seguir evitando depender de un servidor 24/7 cuando no sea necesario.
 
@@ -746,15 +747,15 @@ Cada componente debe poder sustituirse sin reconstruir todo el sistema.
 
 Ejemplo:
 
-LLM
- ↓
-Router
- ↓
-Mission Control
- ↓
-Agent
- ↓
-Tool
+    LLM
+     ↓
+    Router
+     ↓
+    Mission Control
+     ↓
+    Agent
+     ↓
+    Tool
 
 Cada capa debe tener responsabilidades claras.
 
@@ -779,43 +780,43 @@ No crear abstracciones innecesarias.
 
 ## 24. Estructura conceptual del proyecto
 
-jarvis-os/
-│
-├── jarvis.py
-│
-├── CLAUDE.md
-│
-├── .env
-│
-└── .github/
-    └── workflows/
-        └── run_jarvis.yml
+    jarvis-os/
+    │
+    ├── jarvis.py
+    │
+    ├── CLAUDE.md
+    │
+    ├── .env
+    │
+    └── .github/
+        └── workflows/
+            └── run_jarvis.yml
 
 La estructura podrá evolucionar posteriormente hacia una separación más clara:
 
-kurara-os/
-│
-├── core/
-│   └── mark1/
-│
-├── mission_control/
-│
-├── agents/
-│   ├── games/
-│   ├── finance/
-│   ├── video_editor/
-│   └── systems_iot/
-│
-├── memory/
-│
-├── tools/
-│
-├── telemetry/
-│
-├── CLAUDE.md
-│
-└── .github/
-    └── workflows/
+    kurara-os/
+    │
+    ├── core/
+    │   └── mark1/
+    │
+    ├── mission_control/
+    │
+    ├── agents/
+    │   ├── games/
+    │   ├── finance/
+    │   ├── video_editor/
+    │   └── systems_iot/
+    │
+    ├── memory/
+    │
+    ├── tools/
+    │
+    ├── telemetry/
+    │
+    ├── CLAUDE.md
+    │
+    └── .github/
+        └── workflows/
 
 Esta separación es conceptual y no implica que todos los directorios deban crearse inmediatamente.
 
@@ -870,16 +871,16 @@ Cabina de mandos
 
 Kurara OS utiliza el concepto de MARK para identificar generaciones importantes de la arquitectura.
 
-MARK 1
-└── El Núcleo Orquestador
+    MARK 1
+    └── El Núcleo Orquestador
 
-MARK 2
-└── Evolución futura de Mission Control
+    MARK 2
+    └── Evolución futura de Mission Control
+    
+    MARK 3
+    └── Evolución futura multiagente
 
-MARK 3
-└── Evolución futura multiagente
-
-...
+    ...
 
 Cada MARK debe representar una evolución arquitectónica significativa y no simplemente un cambio menor de código.
 
