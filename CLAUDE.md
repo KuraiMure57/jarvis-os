@@ -179,42 +179,18 @@ posibles dependencias entre agentes.
 La decisión conceptual sigue este flujo:
 
             PETICIÓN
-  
-               │
-               
-               ▼
-     
-    INTERPRETACIÓN SEMÁNTICA
-  
-               │
-               
-               ▼
-     
+               ↓
+     INTERPRETACIÓN SEMÁNTICA
+               ↓
     IDENTIFICACIÓN DEL DOMINIO
-            
-               │
-               
-               ▼
-     
+               ↓
       SELECCIÓN DEL AGENTE
-  
-               │
-               
-               ▼
-       
+               ↓
     RECUPERACIÓN DE CONTEXTO
-  
-               │
-               
-               ▼
-               
-            EJECUCIÓN
-            
-               │
-               
-               ▼
-     
-            RESULTADO
+               ↓
+           EJECUCIÓN
+               ↓
+           RESULTADO
 
 El selector debe permitir que la arquitectura crezca en el futuro sin tener que reescribir el núcleo cada vez que aparezca un nuevo agente.
 
@@ -292,13 +268,14 @@ análisis de carteras.
 
 El agente debe diferenciar claramente entre:
 
-DATOS
-   ↓
-CÁLCULOS
-   ↓
-ESCENARIOS
-   ↓
-INTERPRETACIÓN
+         DATOS
+           ↓
+        CÁLCULOS
+           ↓
+       ESCENARIOS
+           ↓
+     INTERPRETACIÓN
+
 Los escenarios financieros deben presentarse como escenarios y no como certezas.
 
 El agente proporciona información y análisis para que el usuario pueda tomar sus propias decisiones.
@@ -586,25 +563,20 @@ MEMORY_WRITE
 Arquitectura futura:
 
     Kurara OS
-         │
-         ▼
+         ↓
     Mission Control
          │
          ├── Agent
          ├── Memory
          └── Tool
-                 │
-                 ▼
-           Telemetría
-                 │
-                 ▼
+               ↓
+          Telemetría
+               ↓
         N8N_WEBHOOK_URL
-                 │
-                 ▼
-                n8n
-                 │
-                 ▼
-       CABINA DE MANDOS VISUAL
+               ↓
+              n8n
+               ↓
+     CABINA DE MANDOS VISUAL
 
 La telemetría debe mantenerse separada de la lógica principal para que un fallo de n8n no rompa el funcionamiento del sistema.
 
@@ -654,29 +626,29 @@ El agente especializado aporta conocimiento de dominio.
 
 ## 20. Flujo completo de una misión
 
-    1. Usuario
-          ↓
-    2. MARK 1
-          ↓
-    3. Mission Control
-          ↓
-    4. Selector semántico
-          ↓
-    5. Selección de agente
-          ↓
-    6. Recuperación de memoria
-          ↓
-    7. Planificación
-          ↓
-    8. Herramientas
-          ↓
-    9. Ejecución
-          ↓
-    10. Validación
-          ↓
-    11. Respuesta
-          ↓
-    12. Memoria / Telemetría
+             Usuario
+                ↓
+             MARK 1
+                ↓
+         Mission Control
+                ↓
+       Selector semántico
+                ↓
+       Selección de agente
+                ↓
+     Recuperación de memoria
+                ↓
+           Planificación
+                ↓
+           Herramientas
+                ↓
+            Ejecución
+                ↓
+           Validación
+                ↓
+           Respuesta
+                ↓
+       Memoria / Telemetría
 
 ## 21. GitHub Actions
 
@@ -684,19 +656,19 @@ GitHub Actions continúa siendo el mecanismo principal de ejecución automatizad
 
 Workflow conceptual:
 
-    Usuario
-       ↓
+        Usuario
+           ↓
     GitHub Actions
-       ↓
-    MARK 1
-       ↓
+           ↓
+        MARK 1
+           ↓
     Mission Control
-       ↓
-    Agente
-       ↓
-    Herramientas
-       ↓
-    Resultado
+           ↓
+        Agente
+           ↓
+      Herramientas
+           ↓
+       Resultado
 
 El sistema debe seguir evitando depender de un servidor 24/7 cuando no sea necesario.
 
@@ -747,15 +719,15 @@ Cada componente debe poder sustituirse sin reconstruir todo el sistema.
 
 Ejemplo:
 
-    LLM
-     ↓
-    Router
-     ↓
+          LLM
+           ↓
+        Router
+           ↓
     Mission Control
-     ↓
-    Agent
-     ↓
-    Tool
+           ↓
+         Agent
+           ↓
+         Tool
 
 Cada capa debe tener responsabilidades claras.
 
@@ -782,41 +754,41 @@ No crear abstracciones innecesarias.
 
     jarvis-os/
     │
-    ├── jarvis.py
+    ├──> jarvis.py
     │
-    ├── CLAUDE.md
+    ├──> CLAUDE.md
     │
-    ├── .env
+    ├──> .env
     │
-    └── .github/
-        └── workflows/
-            └── run_jarvis.yml
+    └──> .github/
+        └──> workflows/
+            └──> run_jarvis.yml
 
 La estructura podrá evolucionar posteriormente hacia una separación más clara:
 
     kurara-os/
     │
-    ├── core/
-    │   └── mark1/
+    ├──> core/
+    │    └──> mark1/
     │
-    ├── mission_control/
+    ├──> mission_control/
     │
-    ├── agents/
-    │   ├── games/
-    │   ├── finance/
-    │   ├── video_editor/
-    │   └── systems_iot/
+    ├──> agents/
+    │    ├──> games/
+    │    ├──> finance/
+    │    ├──> video_editor/
+    │    └──> systems_iot/
     │
-    ├── memory/
+    ├──> memory/
     │
-    ├── tools/
+    ├──> tools/
     │
-    ├── telemetry/
+    ├──> telemetry/
     │
-    ├── CLAUDE.md
+    ├──> CLAUDE.md
     │
-    └── .github/
-        └── workflows/
+    └──> .github/
+         └──> workflows/
 
 Esta separación es conceptual y no implica que todos los directorios deban crearse inmediatamente.
 
@@ -872,13 +844,13 @@ Cabina de mandos
 Kurara OS utiliza el concepto de MARK para identificar generaciones importantes de la arquitectura.
 
     MARK 1
-    └── El Núcleo Orquestador
+    └──> El Núcleo Orquestador
 
     MARK 2
-    └── Evolución futura de Mission Control
+    └──> Evolución futura de Mission Control
     
     MARK 3
-    └── Evolución futura multiagente
+    └──> Evolución futura multiagente
 
     ...
 
