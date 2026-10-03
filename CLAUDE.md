@@ -122,10 +122,10 @@ Por ejemplo:
 
 Mission Control identifica:
 
-Intención → videojuego
-Dominio → Games
-Agente → 🎮 Kurara (Games)
-Memoria → Airtable Games
+Intención ─► videojuego
+Dominio ─► Games
+Agente ─► 🎮 Kurara (Games)
+Memoria ─► Airtable Games
 
 Otro ejemplo:
 
@@ -133,9 +133,9 @@ Otro ejemplo:
 
 Mission Control identifica:
 
-Intención → análisis financiero
-Dominio → Finance
-Agente → 📈 Kurara (Finance)
+Intención ─► análisis financiero
+Dominio ─► Finance
+Agente ─► 📈 Kurara (Finance)
 
 Otro:
 
@@ -143,9 +143,9 @@ Otro:
 
 Mission Control identifica:
 
-Intención → edición/automatización audiovisual
-Dominio → Video
-Agente → 🎬 Kurara (Video Editor)
+Intención ─► edición/automatización audiovisual
+Dominio ─► Video
+Agente ─► 🎬 Kurara (Video Editor)
 
 Y:
 
@@ -153,9 +153,9 @@ Y:
 
 Mission Control identifica:
 
-Intención → operación de sistemas
-Dominio → Systems & IoT
-Agente → ⚙️ Kurara (Systems & IoT)
+Intención ─► operación de sistemas
+Dominio ─► Systems & IoT
+Agente ─► ⚙️ Kurara (Systems & IoT)
 
 ## 5. Selector semántico
 
