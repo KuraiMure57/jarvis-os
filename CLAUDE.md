@@ -348,19 +348,19 @@ Su objetivo es convertirse en el agente encargado de operaciones técnicas que r
 
 Arquitectura conceptual:
 
-             Kurara
-               ↓
-         Mission Control
-               ↓
-        ⚙️ Systems & IoT
-               ↓
+               Kurara
+                 ↓
+           Mission Control
+                 ↓
+          ⚙️ Systems & IoT
+                 ↓
     ┌─────────────────────────┐
-    │ Sistemas remotos        │
-    │ Servidores              │
-    │ Software                │
-    │ IoT                     │
-    │ Automatizaciones        │
-    │ Instalaciones           │
+    │    Sistemas remotos     │
+    │       Servidores        │
+    │        Software         │
+    │           IoT           │
+    │    Automatizaciones     │
+    │     Instalaciones       │
     └─────────────────────────┘
 
 ## 10. Comunicación entre agentes
@@ -376,10 +376,8 @@ Ejemplo:
 Puede dividirse en:
 
     Mission Control
-          │
           ├──► 🎮 Kurara (Games)
           │       └──► analiza el contenido de Warframe
-          │
           └──► 🎬 Kurara (Video Editor)
                   └──► procesa y prepara el clip
 
@@ -500,7 +498,6 @@ Conceptualmente:
        ↓
     Router
        ├──► Gemini
-       │
        └──► OpenRouter
                └──► openrouter/free
 
@@ -555,7 +552,6 @@ Arquitectura futura:
     Kurara OS
          ↓
     Mission Control
-         │
          ├──► Agent
          ├──► Memory
          └──► Tool
@@ -743,13 +739,9 @@ No crear abstracciones innecesarias.
 ## 24. Estructura conceptual del proyecto
 
     jarvis-os/
-    │
     ├──► jarvis.py
-    │
     ├──► CLAUDE.md
-    │
     ├──► .env
-    │
     └──► .github/
         └──► workflows/
             └──► run_jarvis.yml
@@ -757,26 +749,18 @@ No crear abstracciones innecesarias.
 La estructura podrá evolucionar posteriormente hacia una separación más clara:
 
     kurara-os/
-    │
     ├──► core/
     │    └──► mark1/
-    │
     ├──► mission_control/
-    │
     ├──► agents/
     │    ├──► games/
     │    ├──► finance/
     │    ├──► video_editor/
     │    └──► systems_iot/
-    │
     ├──► memory/
-    │
     ├──► tools/
-    │
     ├──► telemetry/
-    │
     ├──► CLAUDE.md
-    │
     └──► .github/
          └──► workflows/
 
@@ -855,31 +839,24 @@ Kurara OS no debe convertirse simplemente en un chatbot con muchas funciones.
 El objetivo es construir un sistema donde:
 
                  KURARA OS
-                     │
-                     ▼
+                     ↓
               MISSION CONTROL
-                     │
           ┌──────────┼──────────┐
-          │          │          │
-          ▼          ▼          ▼
+          ↓          ↓          ↓
         GAMES     FINANCE     VIDEO
-          │          │          │
           └──────────┼──────────┘
-                     │
-                     ▼
+                     ↓
                SYSTEMS & IoT
-                     │
-                     ▼
+                     ↓
                   TOOLS
                      │
           ┌──────────┴──────────┐
-          ▼                     ▼
+          ↓                     ↓
        MEMORY               TELEMETRY
-          │                     │
           └──────────┬──────────┘
-                     ▼
-              FUTURA CABINA
-               DE MANDOS
+                     ↓
+               FUTURA CABINA
+                 DE MANDOS
 
 El usuario debe interactuar con Kurara, mientras que el sistema decide internamente qué agente, memoria y herramientas son necesarias.
 
