@@ -51,50 +51,40 @@ MARK 1 debe mantenerse como un núcleo sencillo, modular y sustituible.
 
 La arquitectura conceptual de Kurara OS es:
 
-                           USUARIO
-                              │
-                              ▼
+                            USUARIO
+                               ↓
                   ┌─────────────────────────┐
-                          KURARA OS         
+                           ## KURARA OS         
                                             
-                            MARK 1                  
+                             MARK 1                  
                      El Núcleo Orquestador  
                   └────────────┬────────────┘
-                               │
-                               ▼
+                               ↓
                   ┌─────────────────────────┐
-                        MISSION CONTROL      
+                        ## MISSION CONTROL      
                                             
                       Selector semántico      
                           de intención            
                   └────────────┬────────────┘
-                               │
              ┌─────────────────┼──────────────────┐
-             │                 │                  │
-             ▼                 ▼                  ▼
+             ↓                 ↓                  ↓
       ┌────────────┐     ┌────────────┐     ┌────────────┐
         🎮 GAMES          📈 FINANCE         🎬 VIDEO  
          Kurara              Kurara             Kurara     
       └─────┬──────┘     └─────┬──────┘     └─────┬──────┘
-            │                  │                  │
-            │                  │                  │
             └──────────────────┼──────────────────┘
-                               │
-                               ▼
-                     ┌──────────────────┐
-                       ⚙️ SYSTEMS & IoT 
-                            Kurara      
-                     └────────┬─────────┘
-                              │
-                              ▼
-                     HERRAMIENTAS / APIs
-                              │
-                              ▼
-                         TELEMETRÍA
-                              │
-                              ▼
-                       FUTURO PANEL
-                      DE MISSION CONTROL
+                               ↓
+                      ┌──────────────────┐
+                        ⚙️ SYSTEMS & IoT 
+                             Kurara      
+                      └────────┬─────────┘
+                               ↓
+                      HERRAMIENTAS / APIs
+                               ↓
+                          TELEMETRÍA
+                               ↓
+                         FUTURO PANEL
+                       DE MISSION CONTROL
                       
 ## 4. Mission Control
 ### 4.1 Concepto
