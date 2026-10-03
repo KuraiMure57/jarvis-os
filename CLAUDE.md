@@ -177,41 +177,41 @@ posibles dependencias entre agentes.
 
 La decisión conceptual sigue este flujo:
 
-PETICIÓN
+          PETICIÓN
 
-   │
+             │
+             
+             ▼
    
-   ▼
-   
-INTERPRETACIÓN SEMÁNTICA
+  INTERPRETACIÓN SEMÁNTICA
 
-   │
+             │
+             
+             ▼
    
-   ▼
+  IDENTIFICACIÓN DEL DOMINIO
+          
+             │
+             
+             ▼
    
-IDENTIFICACIÓN DEL DOMINIO
+    SELECCIÓN DEL AGENTE
 
-   │
-   
-   ▼
-   
-SELECCIÓN DEL AGENTE
+             │
+             
+             ▼
+     
+  RECUPERACIÓN DE CONTEXTO
 
-   │
-   
-   ▼
-   
-RECUPERACIÓN DE CONTEXTO
-
-   │
-   
-   ▼
-   
-EJECUCIÓN
-
-   │
-   
-   ▼
+             │
+             
+             ▼
+             
+          EJECUCIÓN
+          
+             │
+             
+             ▼
    
 RESULTADO
 
