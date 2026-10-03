@@ -388,10 +388,10 @@ Puede dividirse en:
     Mission Control
           │
           ├──► 🎮 Kurara (Games)
-          │       └── analiza el contenido de Warframe
+          │       └──► analiza el contenido de Warframe
           │
           └──► 🎬 Kurara (Video Editor)
-                  └── procesa y prepara el clip
+                  └──► procesa y prepara el clip
 
 El objetivo es que el usuario vea una única entidad:
 
@@ -422,7 +422,7 @@ Cada agente puede disponer de memoria específica de su dominio.
 Ejemplo:
 
     🎮 Games
-       └── Airtable
+       └──► Airtable
 
 La memoria especializada debe utilizarse únicamente cuando sea relevante para la misión.
 
@@ -566,17 +566,17 @@ Arquitectura futura:
          ↓
     Mission Control
          │
-         ├── Agent
-         ├── Memory
-         └── Tool
-               ↓
-          Telemetría
-               ↓
-        N8N_WEBHOOK_URL
-               ↓
-              n8n
-               ↓
-     CABINA DE MANDOS VISUAL
+         ├──► Agent
+         ├──► Memory
+         └──► Tool
+                 ↓
+            Telemetría
+                 ↓
+          N8N_WEBHOOK_URL
+                 ↓
+                n8n
+                 ↓
+       CABINA DE MANDOS VISUAL
 
 La telemetría debe mantenerse separada de la lógica principal para que un fallo de n8n no rompa el funcionamiento del sistema.
 
@@ -754,41 +754,41 @@ No crear abstracciones innecesarias.
 
     jarvis-os/
     │
-    ├──> jarvis.py
+    ├──► jarvis.py
     │
-    ├──> CLAUDE.md
+    ├──► CLAUDE.md
     │
-    ├──> .env
+    ├──► .env
     │
-    └──> .github/
-        └──> workflows/
-            └──> run_jarvis.yml
+    └──► .github/
+        └──► workflows/
+            └──► run_jarvis.yml
 
 La estructura podrá evolucionar posteriormente hacia una separación más clara:
 
     kurara-os/
     │
-    ├──> core/
-    │    └──> mark1/
+    ├──► core/
+    │    └──► mark1/
     │
-    ├──> mission_control/
+    ├──► mission_control/
     │
-    ├──> agents/
-    │    ├──> games/
-    │    ├──> finance/
-    │    ├──> video_editor/
-    │    └──> systems_iot/
+    ├──► agents/
+    │    ├──► games/
+    │    ├──► finance/
+    │    ├──► video_editor/
+    │    └──► systems_iot/
     │
-    ├──> memory/
+    ├──► memory/
     │
-    ├──> tools/
+    ├──► tools/
     │
-    ├──> telemetry/
+    ├──► telemetry/
     │
-    ├──> CLAUDE.md
+    ├──► CLAUDE.md
     │
-    └──> .github/
-         └──> workflows/
+    └──► .github/
+         └──► workflows/
 
 Esta separación es conceptual y no implica que todos los directorios deban crearse inmediatamente.
 
@@ -844,13 +844,13 @@ Cabina de mandos
 Kurara OS utiliza el concepto de MARK para identificar generaciones importantes de la arquitectura.
 
     MARK 1
-    └──> El Núcleo Orquestador
+    └──► El Núcleo Orquestador
 
     MARK 2
-    └──> Evolución futura de Mission Control
+    └──► Evolución futura de Mission Control
     
     MARK 3
-    └──> Evolución futura multiagente
+    └──► Evolución futura multiagente
 
     ...
 
