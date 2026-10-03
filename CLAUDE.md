@@ -17,7 +17,7 @@ Kurara OS evoluciona desde el concepto inicial de **Jarvis OS** hacia una arquit
 
 ---
 
-##2. MARK 1 — El Núcleo Orquestador
+## 2. MARK 1 — El Núcleo Orquestador
 
 El archivo que anteriormente se denominaba:
 
@@ -47,7 +47,7 @@ guardar información relevante para futuras ejecuciones.
 
 MARK 1 debe mantenerse como un núcleo sencillo, modular y sustituible.
 
-##3. Arquitectura general
+## 3. Arquitectura general
 
 La arquitectura conceptual de Kurara OS es:
 
@@ -95,8 +95,8 @@ La arquitectura conceptual de Kurara OS es:
                               ▼
                        FUTURO PANEL
                       DE MISSION CONTROL
-##4. Mission Control
-###4.1 Concepto
+## 4. Mission Control
+### 4.1 Concepto
 
 Mission Control es la capa de coordinación inteligente de Kurara OS.
 
@@ -156,7 +156,7 @@ Intención → operación de sistemas
 Dominio → Systems & IoT
 Agente → ⚙️ Kurara (Systems & IoT)
 
-##5. Selector semántico
+## 5. Selector semántico
 
 El selector semántico es el componente encargado de interpretar la intención de una petición.
 
@@ -199,7 +199,7 @@ RESULTADO
 
 El selector debe permitir que la arquitectura crezca en el futuro sin tener que reescribir el núcleo cada vez que aparezca un nuevo agente.
 
-##6. Los 4 agentes activos
+## 6. Los 4 agentes activos
 
 Mission Control distribuye actualmente el trabajo entre cuatro agentes principales.
 
@@ -247,7 +247,8 @@ información útil para futuras consultas.
 
 La memoria debe utilizarse como conocimiento persistente del agente y no como sustituto del conocimiento general del LLM.
 
-##7. 📈 Kurara (Finance)
+## 7. 📈 Kurara (Finance)
+
 Rol
 
 Agente especializado en inversiones y análisis financiero.
@@ -283,7 +284,8 @@ Los escenarios financieros deben presentarse como escenarios y no como certezas.
 
 El agente proporciona información y análisis para que el usuario pueda tomar sus propias decisiones.
 
-##8. 🎬 Kurara (Video Editor)
+## 8. 🎬 Kurara (Video Editor)
+
 Rol
 
 Agente especializado en automatización audiovisual.
@@ -333,7 +335,7 @@ preparación para TikTok.
 
 La automatización existente mediante GitHub Actions, Python, FFmpeg, Telegram y Twitch forma parte de la infraestructura que este agente podrá controlar progresivamente.
 
-##9. ⚙️ Kurara (Systems & IoT)
+## 9. ⚙️ Kurara (Systems & IoT)
 Rol
 
 Agente especializado en sistemas, instalaciones, software e infraestructuras conectadas.
@@ -375,7 +377,7 @@ Mission Control
 │ Instalaciones           │
 └─────────────────────────┘
 
-##10. Comunicación entre agentes
+## 10. Comunicación entre agentes
 
 Una misión no tiene por qué ser atendida por un único agente.
 
@@ -401,7 +403,7 @@ KURARA
 
 mientras que internamente Mission Control coordina los agentes necesarios.
 
-##11. Memoria
+## 11. Memoria
 
 La memoria de Kurara OS debe ser modular.
 
@@ -428,7 +430,7 @@ Ejemplo:
 
 La memoria especializada debe utilizarse únicamente cuando sea relevante para la misión.
 
-##12. Airtable
+## 12. Airtable
 
 Airtable funciona como una de las capas de memoria externa del sistema.
 
@@ -445,7 +447,7 @@ La integración debe mantenerse mediante HTTP/API y evitar dependencias innecesa
 
 Cuando sea posible, debe preferirse la biblioteca estándar de Python (urllib.request) frente a añadir dependencias adicionales.
 
-##13. Flujo de memoria
+## 13. Flujo de memoria
 
 El flujo conceptual de memoria es:
 
@@ -478,7 +480,7 @@ conocimiento reutilizable.
 
 Debe evitar almacenar ruido innecesario.
 
-##14. Modelo LLM
+## 14. Modelo LLM
 
 El router debe mantener como modelo configurado:
 
@@ -500,7 +502,7 @@ planificación.
 
 Las acciones reales deben realizarse mediante herramientas o sistemas externos cuando corresponda.
 
-##15. Router LLM
+## 15. Router LLM
 
 La arquitectura mantiene un sistema de routing entre proveedores.
 
@@ -522,7 +524,7 @@ Los proveedores son intercambiables.
 
 No se debe construir la arquitectura de forma que una sola API sea imprescindible para todas las funciones.
 
-##16. Tecnologías
+## 16. Tecnologías
 
 | Tecnología         | Función                                    |
 | ------------------ | ------------------------------------------ |
@@ -543,7 +545,7 @@ No se debe construir la arquitectura de forma que una sola API sea imprescindibl
 | Mission Control    | Orquestación                               |
 | Selector semántico | Distribución inteligente de tareas         |
 
-##17. Telemetría
+## 17. Telemetría
 
 Se incorpora la variable:
 
@@ -587,7 +589,7 @@ Mission Control
 
 La telemetría debe mantenerse separada de la lógica principal para que un fallo de n8n no rompa el funcionamiento del sistema.
 
-##18. Cabina de mandos visual
+## 18. Cabina de mandos visual
 
 La futura cabina de mandos permitirá visualizar:
 
@@ -607,7 +609,7 @@ La cabina no forma parte del núcleo mínimo de MARK 1.
 
 Se considera una evolución posterior.
 
-##19. Separación entre razonamiento y ejecución
+## 19. Separación entre razonamiento y ejecución
 
 Kurara OS debe mantener una separación clara entre:
 
@@ -631,7 +633,7 @@ Mission Control coordina.
 
 El agente especializado aporta conocimiento de dominio.
 
-##20. Flujo completo de una misión
+## 20. Flujo completo de una misión
 
 1. Usuario
       ↓
@@ -657,7 +659,7 @@ El agente especializado aporta conocimiento de dominio.
       ↓
 12. Memoria / Telemetría
 
-##21. GitHub Actions
+## 21. GitHub Actions
 
 GitHub Actions continúa siendo el mecanismo principal de ejecución automatizada del proyecto mientras no exista una infraestructura persistente propia.
 
@@ -679,7 +681,7 @@ Resultado
 
 El sistema debe seguir evitando depender de un servidor 24/7 cuando no sea necesario.
 
-##22. Variables y secretos
+## 22. Variables y secretos
 
 Las credenciales y datos sensibles deben mantenerse exclusivamente mediante:
 
@@ -707,7 +709,7 @@ N8N_WEBHOOK_URL
 
 N8N_WEBHOOK_URL puede ser una URL no secreta en algunos escenarios, pero se tratará como variable de entorno para mantener una configuración uniforme y facilitar futuras migraciones.
 
-##23. Principios de desarrollo
+## 23. Principios de desarrollo
 
 No romper capacidades existentes
 
@@ -757,7 +759,7 @@ La complejidad solo debe introducirse cuando permita una capacidad real.
 
 No crear abstracciones innecesarias.
 
-##24. Estructura conceptual del proyecto
+## 24. Estructura conceptual del proyecto
 
 jarvis-os/
 │
@@ -799,7 +801,7 @@ kurara-os/
 
 Esta separación es conceptual y no implica que todos los directorios deban crearse inmediatamente.
 
-##25. Roadmap
+## 25. Roadmap
 MARK 1 — Núcleo Orquestador
 [x] Núcleo Python
 [x] Entrada de consultas
@@ -846,7 +848,7 @@ Cabina de mandos
 [ ] Visualización de memoria
 [ ] Panel de herramientas
 
-##26. Evolución mediante MARKs
+## 26. Evolución mediante MARKs
 
 Kurara OS utiliza el concepto de MARK para identificar generaciones importantes de la arquitectura.
 
@@ -865,7 +867,7 @@ Cada MARK debe representar una evolución arquitectónica significativa y no sim
 
 El objetivo es poder identificar claramente qué capacidades pertenecen a cada generación.
 
-##27. Principio final
+## 27. Principio final
 
 Kurara OS no debe convertirse simplemente en un chatbot con muchas funciones.
 
@@ -910,4 +912,4 @@ Airtable proporciona memoria externa especializada.
 
 N8N_WEBHOOK_URL prepara la futura capa de telemetría y control visual.
 
-La arquitectura debe evolucionar progresivamente sin sacrificar las capacidades que ya funcionan.               
+La arquitectura debe evolucionar progresivamente sin sacrificar las capacidades que ya funcionan.
