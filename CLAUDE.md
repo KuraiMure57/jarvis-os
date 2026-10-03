@@ -180,31 +180,37 @@ La decisión conceptual sigue este flujo:
 PETICIÓN
 
    │
+   
    ▼
    
 INTERPRETACIÓN SEMÁNTICA
 
    │
+   
    ▼
    
 IDENTIFICACIÓN DEL DOMINIO
 
    │
+   
    ▼
    
 SELECCIÓN DEL AGENTE
 
    │
+   
    ▼
    
 RECUPERACIÓN DE CONTEXTO
 
    │
+   
    ▼
    
 EJECUCIÓN
 
    │
+   
    ▼
    
 RESULTADO
