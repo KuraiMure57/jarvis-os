@@ -770,21 +770,13 @@ Esta separación es conceptual y no implica que todos los directorios deban crea
 MARK 1 — Núcleo Orquestador
 
 [x] Núcleo Python
-
 [x] Entrada de consultas
-
 [x] Integración LLM
-
 [x] Router
-
 [x] Gemini
-
 [x] OpenRouter
-
 [x] openrouter/free
-
 [x] Ejecución mediante GitHub Actions
-
 [x] Variables de entorno
 
 
