@@ -60,6 +60,7 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
 )
+
 AIRTABLE_BASE_ID = os.getenv(
     "AIRTABLE_BASE_ID"
 )
@@ -67,6 +68,7 @@ AIRTABLE_BASE_ID = os.getenv(
 TELEGRAM_BOT_TOKEN = os.getenv(
     "TELEGRAM_BOT_TOKEN"
 )
+
 TELEGRAM_CHAT_ID = os.getenv(
     "TELEGRAM_CHAT_ID"
 )
@@ -261,14 +263,13 @@ def get_airtable_url():
     """
     Endpoint API oficial de Airtable.
 
-    Se mantiene Table%201 para evitar problemas con el espacio
-    existente en el nombre de la tabla.
+    El nombre de la tabla se mantiene codificado como Table%201
+    para evitar problemas con el espacio existente en Airtable.
     """
 
-    return (
-        "https://api.airtable.com/v0/"
-        f"{AIRTABLE_BASE_ID}/Table%201"
-    )
+    base_url = "https://api.airtable.com/v0"
+    tabla = "Table%201"
+    return f"{base_url}/{AIRTABLE_BASE_ID}/{tabla}"
 
 
 def get_airtable_headers():
@@ -1310,19 +1311,20 @@ def build_orchestrated_prompt(
         agent
     )
 
+    prompt_with_memory = build_prompt_with_memory(
+        consulta,
+        memory,
+        system_prompt=system_prompt,
+        fixed_knowledge=fixed_knowledge,
+        agent_directive=agent["directive"],
+    )
+
     raw_prompt = (
         f"{label}\n\n"
-        f"Motivo de asignación: "
-        f"{agent['reason']}\n\n"
+        f"Motivo de asignación: {agent['reason']}\n\n"
         "Sigue estrictamente la directiva del agente "
         "especializado.\n\n"
-        f"{build_prompt_with_memory(\n"
-        f"    consulta,\n"
-        f"    memory,\n"
-        f"    system_prompt=system_prompt,\n"
-        f"    fixed_knowledge=fixed_knowledge,\n"
-        f"    agent_directive=agent['directive'],\n"
-        f")}"
+        f"{prompt_with_memory}"
     )
 
     compressed_prompt = compress_prompt(
