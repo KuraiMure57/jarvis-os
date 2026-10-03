@@ -54,14 +54,14 @@ La arquitectura conceptual de Kurara OS es:
                             USUARIO
                                ↓
                   ┌─────────────────────────┐
-                           ## KURARA OS         
+                           KURARA OS         
                                             
                              MARK 1                  
                      El Núcleo Orquestador  
                   └────────────┬────────────┘
                                ↓
                   ┌─────────────────────────┐
-                        ## MISSION CONTROL      
+                        MISSION CONTROL      
                                             
                       Selector semántico      
                           de intención            
