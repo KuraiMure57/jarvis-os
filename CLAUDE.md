@@ -181,26 +181,32 @@ PETICIÓN
 
    │
    ▼
+   
 INTERPRETACIÓN SEMÁNTICA
 
    │
    ▼
+   
 IDENTIFICACIÓN DEL DOMINIO
 
    │
    ▼
+   
 SELECCIÓN DEL AGENTE
 
    │
    ▼
+   
 RECUPERACIÓN DE CONTEXTO
 
    │
    ▼
+   
 EJECUCIÓN
 
    │
    ▼
+   
 RESULTADO
 
 El selector debe permitir que la arquitectura crezca en el futuro sin tener que reescribir el núcleo cada vez que aparezca un nuevo agente.
