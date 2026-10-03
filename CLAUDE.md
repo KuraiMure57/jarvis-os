@@ -1,762 +1,913 @@
-# Kurara OS
+# CLAUDE.md — Manual de Contexto Permanente de Kurara OS
 
-## 1. Visión del proyecto
+## 1. Identidad del proyecto
 
-**Kurara OS** es un asistente personal de inteligencia artificial diseñado para funcionar como un sistema modular, persistente, económico y resistente a fallos.
+**Proyecto:** Kurara OS
 
-El objetivo es construir un núcleo inteligente capaz de coordinar memoria, modelos de lenguaje, herramientas y agentes especializados sin depender de un servidor 24/7.
+**Objetivo:** construir un asistente personal de IA modular, de coste gratuito o muy bajo, capaz de interpretar peticiones, seleccionar inteligentemente el agente adecuado, utilizar memoria especializada y ejecutar tareas mediante herramientas externas.
 
-La arquitectura está pensada para crecer progresivamente sin necesidad de rediseñar el sistema completo.
+Kurara OS evoluciona desde el concepto inicial de **Jarvis OS** hacia una arquitectura basada en:
 
----
-
-## 2. Objetivos principales
-
-- Mantener una IA personal con identidad dinámica.
-- Utilizar proveedores intercambiables de modelos de lenguaje.
-- Priorizar servicios gratuitos o de coste muy bajo.
-- Mantener memoria persistente mediante Airtable.
-- Ejecutar procesos desde GitHub Actions sin necesidad de infraestructura permanente.
-- Permitir futuras integraciones con Telegram, Discord y otras herramientas.
-- Incorporar progresivamente herramientas especializadas.
-- Mantener una arquitectura modular y fácilmente ampliable.
-- Evitar dependencias innecesarias y complejidad que no aporte valor.
+- **Marks**: generaciones/versiones evolutivas del núcleo.
+- **Mission Control**: capa central de orquestación y routing semántico.
+- **Agentes especializados**: módulos expertos por dominio.
+- **Memoria especializada**: conocimiento persistente asociado a cada dominio.
+- **Herramientas externas**: APIs, GitHub Actions, Airtable, Telegram, Twitch, n8n, etc.
+- **Telemetría**: seguimiento de ejecuciones y estado del sistema.
 
 ---
 
-## 3. Identidad
+##2. MARK 1 — El Núcleo Orquestador
 
-La identidad oficial y definitiva del sistema es:
-
-**Kurara OS**
-
-El núcleo inteligente utiliza actualmente el nombre:
-
-**Kurara**
-
-La identidad puede modificarse dinámicamente mediante una instrucción del usuario. Cuando el usuario solicita cambiar el nombre del asistente, la nueva identidad debe almacenarse como directiva persistente y utilizarse en las respuestas posteriores.
-
-La instrucción de identidad inicial establece:
-
-> Tu nombre oficial es Kurara. Eres el núcleo inteligente de Kurara OS. Nunca te llames Jarvis ni saludes de forma decorativa, ve directo al grano y mantén esta identidad en todas tus respuestas.
-
-Si el usuario cambia posteriormente el nombre, la misma directiva debe adaptarse al nuevo nombre manteniendo la identidad del sistema.
-
----
-
-## 4. Arquitectura actual
-
-La arquitectura principal de Kurara OS es:
+El archivo que anteriormente se denominaba:
 
 ```text
-                         +----------------+
-                         |   KURARA OS    |
-                         +-------+--------+
-                                 |
-              +------------------+------------------+
-              |                  |                  |
-              v                  v                  v
-       +-------------+    +-------------+    +-------------+
-       |   MEMORIA   |    | HERRAMIENTAS|    |   ROUTER    |
-       +------+------+    +------+------+    +------+------+
-              |                  |                  |
-              v                  v                  v
-       +-------------+    +-------------+    +-------------+
-       |  Airtable   |    | Vídeo / Web |    |   Gemini    |
-       +------+------+    | / Código... |    +------+------+
-              |           +-------------+           |
-              v                                      v
-       +-------------+                        +-------------+
-       | Condensación|                        | OpenRouter  |
-       +-------------+                        +------+------+
-                                                       |
-                                                       v
-                                                +-------------+
-                                                | Modelo local|
-                                                |  (Ollama)   |
-                                                +------+------+
-                                                       |
-                         +-----------------------------+
-                         |
-                         v
-                  +-------------+
-                  |  Respuesta  |
-                  +------+------+
-                         |
-                         v
-              +---------------------+
-              | Persistencia /      |
-              | Alertas automáticas |
-              +---------------------+
+jarvis.py
 ```
-5. Flujo principal
+queda oficialmente definido como:
 
-El flujo actual de Kurara OS es:
+Kurara OS — MARK 1 (El Núcleo Orquestador)
+
+El nombre físico del archivo puede continuar siendo jarvis.py durante esta etapa para evitar romper integraciones existentes.
+
+MARK 1 representa la primera generación del núcleo de Kurara OS.
+
+Su responsabilidad principal es:
+
+recibir la petición del usuario;
+preparar el contexto;
+consultar memoria cuando sea necesario;
+utilizar el LLM;
+determinar la intención de la petición;
+comunicarse con Mission Control;
+seleccionar el agente correspondiente;
+ejecutar o delegar las acciones necesarias;
+devolver el resultado;
+guardar información relevante para futuras ejecuciones.
+
+MARK 1 debe mantenerse como un núcleo sencillo, modular y sustituible.
+
+##3. Arquitectura general
+
+La arquitectura conceptual de Kurara OS es:
+
+                           USUARIO
+                              │
+                              ▼
+                  ┌─────────────────────────┐
+                  │       KURARA OS         │
+                  │                         │
+                  │ MARK 1                  │
+                  │ El Núcleo Orquestador   │
+                  └────────────┬────────────┘
+                               │
+                               ▼
+                  ┌─────────────────────────┐
+                  │    MISSION CONTROL      │
+                  │                         │
+                  │ Selector semántico      │
+                  │ de intención            │
+                  └────────────┬────────────┘
+                               │
+             ┌─────────────────┼─────────────────┐
+             │                 │                 │
+             ▼                 ▼                 ▼
+      ┌────────────┐    ┌────────────┐    ┌────────────┐
+      │ 🎮 GAMES   │    │ 📈 FINANCE │    │ 🎬 VIDEO   │
+      │  Kurara    │    │  Kurara    │    │  Kurara    │
+      └─────┬──────┘    └─────┬──────┘    └─────┬──────┘
+            │                  │                  │
+            │                  │                  │
+            └──────────────────┼──────────────────┘
+                               │
+                               ▼
+                     ┌──────────────────┐
+                     │ ⚙️ SYSTEMS & IoT │
+                     │      Kurara      │
+                     └────────┬─────────┘
+                              │
+                              ▼
+                     HERRAMIENTAS / APIs
+                              │
+                              ▼
+                         TELEMETRÍA
+                              │
+                              ▼
+                       FUTURO PANEL
+                      DE MISSION CONTROL
+##4. Mission Control
+###4.1 Concepto
+
+Mission Control es la capa de coordinación inteligente de Kurara OS.
+
+Su función es recibir una petición general del usuario y determinar:
+
+qué quiere conseguir el usuario;
+qué dominio corresponde a la petición;
+qué agente debe encargarse;
+qué memoria necesita consultar;
+qué herramientas necesita;
+si la tarea puede resolverse con un único agente;
+si debe dividirse en varias subtareas;
+qué resultado debe devolver al usuario.
+
+El usuario no necesita conocer la arquitectura interna.
+
+La interacción debe ser natural.
+
+Por ejemplo:
+
+"¿Cómo consigo esta pieza en Warframe?"
+
+Mission Control identifica:
+
+Intención → videojuego
+Dominio → Games
+Agente → 🎮 Kurara (Games)
+Memoria → Airtable Games
+
+Otro ejemplo:
+
+"¿Qué pasaría con mi inversión si el mercado cae un 20%?"
+
+Mission Control identifica:
+
+Intención → análisis financiero
+Dominio → Finance
+Agente → 📈 Kurara (Finance)
+
+Otro:
+
+"Convierte este clip de Twitch en un TikTok."
+
+Mission Control identifica:
+
+Intención → edición/automatización audiovisual
+Dominio → Video
+Agente → 🎬 Kurara (Video Editor)
+
+Y:
+
+"Instala este software en el servidor remoto."
+
+Mission Control identifica:
+
+Intención → operación de sistemas
+Dominio → Systems & IoT
+Agente → ⚙️ Kurara (Systems & IoT)
+
+##5. Selector semántico
+
+El selector semántico es el componente encargado de interpretar la intención de una petición.
+
+No debe depender únicamente de palabras clave.
+
+Debe analizar, cuando exista información suficiente:
+
+intención;
+contexto;
+entidades;
+dominio;
+objetivo;
+herramientas necesarias;
+historial relevante;
+memoria especializada;
+complejidad;
+posibles dependencias entre agentes.
+
+La decisión conceptual sigue este flujo:
+
+PETICIÓN
+   │
+   ▼
+INTERPRETACIÓN SEMÁNTICA
+   │
+   ▼
+IDENTIFICACIÓN DEL DOMINIO
+   │
+   ▼
+SELECCIÓN DEL AGENTE
+   │
+   ▼
+RECUPERACIÓN DE CONTEXTO
+   │
+   ▼
+EJECUCIÓN
+   │
+   ▼
+RESULTADO
+
+El selector debe permitir que la arquitectura crezca en el futuro sin tener que reescribir el núcleo cada vez que aparezca un nuevo agente.
+
+##6. Los 4 agentes activos
+
+Mission Control distribuye actualmente el trabajo entre cuatro agentes principales.
+
+🎮 Kurara (Games)
+Rol
+
+Agente especializado en videojuegos.
+
+Especialización
+
+Principalmente:
+
+mecánicas de videojuegos;
+guías;
+builds;
+progresión;
+equipamiento;
+farming;
+optimización;
+estrategias;
+sistemas de juego;
+resolución de dudas;
+análisis de contenido.
+
+Un dominio prioritario es Warframe.
+
+Memoria de aprendizaje
+
+El agente Games tendrá una memoria especializada en Airtable.
+
+Ruta exacta:
+https://airtable.com{AIRTABLE_BASE_ID}/Table%201
+La memoria puede almacenar:
+
+conocimiento aprendido;
+descubrimientos;
+builds;
+configuraciones;
+decisiones;
+resultados de pruebas;
+preferencias;
+información específica del usuario;
+referencias y enlaces;
+información útil para futuras consultas.
+
+La memoria debe utilizarse como conocimiento persistente del agente y no como sustituto del conocimiento general del LLM.
+
+##7. 📈 Kurara (Finance)
+Rol
+
+Agente especializado en inversiones y análisis financiero.
+
+Responsabilidades
+
+Puede trabajar con:
+
+inversiones;
+tickers de bolsa;
+empresas;
+ETFs;
+índices;
+evolución de inversiones;
+rentabilidad;
+escenarios;
+riesgo;
+simulaciones;
+comparaciones;
+cálculos financieros;
+análisis de carteras.
+
+El agente debe diferenciar claramente entre:
+
+DATOS
+   ↓
+CÁLCULOS
+   ↓
+ESCENARIOS
+   ↓
+INTERPRETACIÓN
+Los escenarios financieros deben presentarse como escenarios y no como certezas.
+
+El agente proporciona información y análisis para que el usuario pueda tomar sus propias decisiones.
+
+##8. 🎬 Kurara (Video Editor)
+Rol
+
+Agente especializado en automatización audiovisual.
+
+Su objetivo principal es automatizar el flujo:
+
+Twitch
+   ↓
+Clip
+   ↓
+Descarga / procesamiento
+   ↓
+Edición
+   ↓
+Formato vertical
+   ↓
+Subtítulos
+   ↓
+Título / Hook / Descripción
+   ↓
+Hashtags
+   ↓
+Revisión
+   ↓
+TikTok
+
+Responsabilidades
+
+Puede coordinar:
+
+Twitch;
+clips;
+VODs;
+FFmpeg;
+edición;
+formato 9:16;
+subtítulos;
+speakers;
+títulos;
+hooks;
+descripciones;
+hashtags;
+puntuación;
+revisión mediante Telegram;
+correcciones;
+preparación para TikTok.
+
+La automatización existente mediante GitHub Actions, Python, FFmpeg, Telegram y Twitch forma parte de la infraestructura que este agente podrá controlar progresivamente.
+
+##9. ⚙️ Kurara (Systems & IoT)
+Rol
+
+Agente especializado en sistemas, instalaciones, software e infraestructuras conectadas.
+
+Especialización
+
+Puede encargarse de:
+
+instalación de software;
+configuración de sistemas;
+servidores;
+automatizaciones;
+infraestructura;
+IoT;
+dispositivos conectados;
+diagnóstico;
+monitorización;
+mantenimiento;
+operaciones remotas;
+integración entre servicios;
+entornos conectados.
+
+Su objetivo es convertirse en el agente encargado de operaciones técnicas que requieran interactuar con entornos digitales o físicos externos.
+
+Arquitectura conceptual:
+
+Kurara
+   ↓
+Mission Control
+   ↓
+⚙️ Systems & IoT
+   ↓
+┌─────────────────────────┐
+│ Sistemas remotos        │
+│ Servidores              │
+│ Software                │
+│ IoT                     │
+│ Automatizaciones        │
+│ Instalaciones           │
+└─────────────────────────┘
+
+##10. Comunicación entre agentes
+
+Una misión no tiene por qué ser atendida por un único agente.
+
+Mission Control debe permitir la coordinación de varios agentes cuando una tarea lo requiera.
+
+Ejemplo:
+
+"Analiza este clip de Warframe y prepara un TikTok."
+
+Puede dividirse en:
+
+Mission Control
+      │
+      ├──► 🎮 Kurara (Games)
+      │       └── analiza el contenido de Warframe
+      │
+      └──► 🎬 Kurara (Video Editor)
+              └── procesa y prepara el clip
+
+El objetivo es que el usuario vea una única entidad:
+
+KURARA
+
+mientras que internamente Mission Control coordina los agentes necesarios.
+
+##11. Memoria
+
+La memoria de Kurara OS debe ser modular.
+
+Memoria del sistema
+
+Contiene información sobre:
+
+arquitectura;
+configuración;
+agentes;
+herramientas;
+variables;
+reglas;
+capacidades;
+infraestructura.
+Memoria especializada
+
+Cada agente puede disponer de memoria específica de su dominio.
+
+Ejemplo:
+
+🎮 Games
+   └── Airtable
+
+La memoria especializada debe utilizarse únicamente cuando sea relevante para la misión.
+
+##12. Airtable
+
+Airtable funciona como una de las capas de memoria externa del sistema.
+
+Ruta exacta:
+
+https://airtable.com{AIRTABLE_BASE_ID}/Table%201
+
+Variables relacionadas:
+
+AIRTABLE_PERSONAL_ACCESS_TOKEN
+AIRTABLE_BASE_ID
+
+La integración debe mantenerse mediante HTTP/API y evitar dependencias innecesarias.
+
+Cuando sea posible, debe preferirse la biblioteca estándar de Python (urllib.request) frente a añadir dependencias adicionales.
+
+##13. Flujo de memoria
+
+El flujo conceptual de memoria es:
+
+Petición
+   ↓
+Mission Control
+   ↓
+Identificación del agente
+   ↓
+Consulta de memoria especializada
+   ↓
+Contexto relevante
+   ↓
+LLM
+   ↓
+Resultado
+   ↓
+Nueva información útil
+   ↓
+Memoria
+
+La memoria debe priorizar:
+
+decisiones;
+datos técnicos;
+resultados;
+configuraciones;
+enlaces;
+conocimiento reutilizable.
+
+Debe evitar almacenar ruido innecesario.
+
+##14. Modelo LLM
+
+El router debe mantener como modelo configurado:
+
+openrouter/free
+
+El identificador debe mantenerse exactamente así.
+
+La arquitectura debe permanecer desacoplada del proveedor concreto siempre que sea posible.
+
+El LLM se utiliza principalmente para:
+
+comprensión;
+razonamiento;
+clasificación;
+routing semántico;
+generación;
+síntesis;
+planificación.
+
+Las acciones reales deben realizarse mediante herramientas o sistemas externos cuando corresponda.
+
+##15. Router LLM
+
+La arquitectura mantiene un sistema de routing entre proveedores.
+
+Conceptualmente:
+
 Usuario
-   |
-   v
-GitHub Actions / Telegram
-   |
-   v
-Procesamiento de consulta
-   |
-   +----> Recuperación de memoria Airtable
-   |
-   +----> Detección de identidad dinámica
-   |
-   +----> Condensación de memoria
-   |
-   +----> Compresor Headroom
-   |
-   v
-Router LLM
-   |
-   +----> Gemini
-   |
-   +----> OpenRouter / openrouter/free
-   |
-   v
-Respuesta
-   |
-   v
-Persistencia en Airtable
-   |
-   v
-Telegram / GitHub Actions / usuario
+   ↓
+MARK 1
+   ↓
+Router
+   ├──► Gemini
+   │
+   └──► OpenRouter
+           └──► openrouter/free
 
-6. Estructura del repositorio
-   /
-  ├── jarvis.py
-  ├── CLAUDE.md
-  ├── .env
-  └── .github/
-      └── workflows/
-          └── run_jarvis.yml
-          jarvis.py
+El cambio de proveedor debe ser transparente para el resto del sistema.
 
-Script central de Kurara OS.
+Los proveedores son intercambiables.
 
-Responsabilidades actuales:
+No se debe construir la arquitectura de forma que una sola API sea imprescindible para todas las funciones.
 
-Carga de variables de entorno.
-Validación de configuración.
-Compresión de prompts.
-Recuperación de memoria desde Airtable.
-Condensación de memoria.
-Gestión de identidad dinámica.
-Construcción del System Prompt.
-Enrutamiento entre proveedores LLM.
-Fallback automático.
-Persistencia de consultas y respuestas.
-Comunicación con Telegram.
-Ejecución mediante línea de comandos.
-Gestión de errores.
-.github/workflows/run_jarvis.yml
+##16. Tecnologías
 
-Automatización en GitHub Actions.
+| Tecnología         | Función                                    |
+| ------------------ | ------------------------------------------ |
+| Python 3.11+       | Núcleo del sistema                         |
+| `jarvis.py`        | Kurara OS — MARK 1                         |
+| Gemini             | Proveedor LLM                              |
+| OpenRouter         | Router / proveedor alternativo             |
+| `openrouter/free`  | Modelo configurado                         |
+| GitHub Actions     | Ejecución automatizada                     |
+| Airtable           | Memoria externa                            |
+| Telegram           | Interfaz y revisión                        |
+| Twitch             | Fuente audiovisual                         |
+| FFmpeg             | Procesamiento de vídeo                     |
+| Whisper            | Transcripción                              |
+| TikTok             | Destino del flujo de vídeo                 |
+| n8n                | Automatización / futura integración visual |
+| `N8N_WEBHOOK_URL`  | Telemetría y comunicación futura con n8n   |
+| Mission Control    | Orquestación                               |
+| Selector semántico | Distribución inteligente de tareas         |
 
-Responsabilidades:
+##17. Telemetría
 
-Ejecutar Kurara OS en la nube.
-Permitir ejecución manual mediante workflow_dispatch.
-Ejecutar consultas recibidas mediante inputs.
-Ejecutar el bot de Telegram.
-Instalar dependencias.
-Ejecutar procesos multimedia cuando sean necesarios.
-.env
+Se incorpora la variable:
 
-Plantilla local para variables de entorno.
+N8N_WEBHOOK_URL
 
-Nunca debe contener secretos reales dentro del repositorio.
+Esta variable queda reservada para la futura infraestructura de telemetría y la integración con n8n.
 
-7. Requisitos técnicos
-Python 3.11+
+El objetivo es permitir que Kurara OS pueda enviar eventos como:
+
+MISSION_STARTED
+MISSION_COMPLETED
+MISSION_FAILED
+AGENT_SELECTED
+AGENT_ERROR
+TOOL_EXECUTED
+MEMORY_READ
+MEMORY_WRITE
+
+Arquitectura futura:
+
+Kurara OS
+     │
+     ▼
+Mission Control
+     │
+     ├── Agent
+     ├── Memory
+     └── Tool
+             │
+             ▼
+       Telemetría
+             │
+             ▼
+    N8N_WEBHOOK_URL
+             │
+             ▼
+            n8n
+             │
+             ▼
+   CABINA DE MANDOS VISUAL
+
+La telemetría debe mantenerse separada de la lógica principal para que un fallo de n8n no rompa el funcionamiento del sistema.
+
+##18. Cabina de mandos visual
+
+La futura cabina de mandos permitirá visualizar:
+
+estado de Mission Control;
+agente actualmente activo;
+misiones;
+tareas;
+ejecuciones;
+errores;
+memoria;
+telemetría;
+herramientas;
+estado de integraciones;
+histórico.
+
+La cabina no forma parte del núcleo mínimo de MARK 1.
+
+Se considera una evolución posterior.
+
+##19. Separación entre razonamiento y ejecución
+
+Kurara OS debe mantener una separación clara entre:
+
+RAZONAMIENTO
+      ↓
+DECISIÓN
+      ↓
+SELECCIÓN DE HERRAMIENTA
+      ↓
+EJECUCIÓN
+      ↓
+RESULTADO
+      ↓
+MEMORIA / TELEMETRÍA
+
+El LLM puede decidir qué debe hacerse.
+
+Una herramienta externa debe realizar la acción cuando sea necesario.
+
+Mission Control coordina.
+
+El agente especializado aporta conocimiento de dominio.
+
+##20. Flujo completo de una misión
+
+1. Usuario
+      ↓
+2. MARK 1
+      ↓
+3. Mission Control
+      ↓
+4. Selector semántico
+      ↓
+5. Selección de agente
+      ↓
+6. Recuperación de memoria
+      ↓
+7. Planificación
+      ↓
+8. Herramientas
+      ↓
+9. Ejecución
+      ↓
+10. Validación
+      ↓
+11. Respuesta
+      ↓
+12. Memoria / Telemetría
+
+##21. GitHub Actions
+
+GitHub Actions continúa siendo el mecanismo principal de ejecución automatizada del proyecto mientras no exista una infraestructura persistente propia.
+
+Workflow conceptual:
+
+Usuario
+   ↓
 GitHub Actions
-Gemini mediante google-genai
-OpenRouter mediante openai
-Airtable mediante urllib.request
-Telegram Bot API
-python-dotenv
+   ↓
+MARK 1
+   ↓
+Mission Control
+   ↓
+Agente
+   ↓
+Herramientas
+   ↓
+Resultado
 
-Dependencias principales:
+El sistema debe seguir evitando depender de un servidor 24/7 cuando no sea necesario.
 
-google-genai
-openai
-python-dotenv
-8. Variables de entorno
+##22. Variables y secretos
 
-Las claves y credenciales nunca deben estar hardcodeadas.
+Las credenciales y datos sensibles deben mantenerse exclusivamente mediante:
 
-Variables utilizadas:
+GitHub Secrets
+
+o:
+
+Variables de entorno
+
+Nunca deben escribirse directamente en:
+
+código;
+CLAUDE.md;
+workflows públicos;
+logs;
+respuestas generadas.
+
+Variables principales:
 
 GEMINI_API_KEY
 OPENROUTER_API_KEY
 AIRTABLE_PERSONAL_ACCESS_TOKEN
 AIRTABLE_BASE_ID
-TELEGRAM_BOT_TOKEN
-TELEGRAM_CHAT_ID
-9. Modelos y sistema de fallback
-Gemini
+N8N_WEBHOOK_URL
 
-Proveedor principal.
+N8N_WEBHOOK_URL puede ser una URL no secreta en algunos escenarios, pero se tratará como variable de entorno para mantener una configuración uniforme y facilitar futuras migraciones.
 
-Modelo configurado actualmente:
+##23. Principios de desarrollo
 
-GEMINI_MODEL = "gemini-3.8-flash"
-OpenRouter
-
-Proveedor de fallback.
-
-El router utilizado actualmente es:
-
-OPENROUTER_MODEL = "openrouter/free"
-
-openrouter/free permite utilizar el enrutador gratuito de OpenRouter en lugar de depender de un modelo gratuito concreto que pueda dejar de estar disponible.
-
-Flujo:
-
-Gemini
-   |
-   | fallo
-   v
-OpenRouter / openrouter/free
-   |
-   | fallo
-   v
-Error de Kurara OS
-10. Límite de generación
-
-El límite actual de generación es:
-
-MAX_TOKENS = 4096
-
-Este valor debe mantenerse mientras no exista una razón técnica clara para modificarlo.
-
-Un límite demasiado bajo puede provocar respuestas truncadas, especialmente al almacenar respuestas completas en Airtable.
-
-11. Compresor Headroom
-
-Kurara OS utiliza un sistema de compresión de prompts inspirado en Headroom.
-
-Objetivos:
-
-Reducir tokens innecesarios.
-Disminuir costes.
-Reducir contexto redundante.
-Mantener la información importante.
-Permitir que la memoria histórica pueda introducirse en el prompt sin hacerlo excesivamente grande.
-
-Flujo:
-
-Consulta
-   +
-Memoria
-   +
-System Prompt
-   |
-   v
-Compresor Headroom
-   |
-   v
-Prompt optimizado
-   |
-   v
-LLM
-12. Memoria persistente
-
-Airtable funciona como memoria persistente de Kurara OS.
-
-La memoria contiene principalmente:
-
-Consultas del usuario.
-Respuestas del asistente.
-Proveedor utilizado.
-Directivas internas relevantes.
-Cambios de identidad.
-
-Cuando la memoria supera el límite establecido, Kurara OS puede condensarla para conservar el contexto importante utilizando menos espacio.
-
-Configuración actual:
-
-MEMORY_MAX_CHARS = 2000
-MEMORY_MAX_OUTPUT_TOKENS = 256
-13. URL de Airtable
-
-La ruta actualmente utilizada para acceder a la tabla principal es:
-
-https://airtable.com{AIRTABLE_BASE_ID}/Table%201
-
-La tabla utilizada actualmente es:
-
-AIRTABLE_TABLE = "Table 1"
-
-La URL debe conservar exactamente la ruta saneada con:
-
-Table%201
-
-No sustituir %20 por espacios ni modificar manualmente la estructura establecida.
-
-14. Identidad dinámica
-
-Kurara OS analiza cada consulta del usuario para detectar instrucciones de cambio de nombre.
-
-Ejemplos reconocidos:
-
-cambia tu nombre a X
-ahora te llamas X
-llámate X
-
-Cuando se detecta una instrucción válida:
-
-Se extrae el nuevo nombre.
-Se valida el nombre.
-Se actualiza la identidad activa.
-Se crea una directiva persistente.
-Se guarda la identidad en Airtable.
-Se reconstruye el System Prompt.
-La nueva identidad pasa a utilizarse en las respuestas posteriores.
-
-La identidad debe sobrevivir a nuevas ejecuciones de GitHub Actions gracias a la persistencia en Airtable.
-
-15. System Prompt
-
-El System Prompt es obligatorio para los proveedores LLM.
-
-Su objetivo es garantizar que la IA:
-
-Conozca su identidad actual.
-No utilice el nombre antiguo.
-Mantenga la identidad entre respuestas.
-Evite saludos decorativos innecesarios.
-Responda directamente.
-Mantenga coherencia con la identidad actual del sistema.
-
-La identidad se construye dinámicamente:
-
-Nombre actual
-      |
-      v
-System Prompt
-      |
-      +---------> Gemini
-      |
-      +---------> OpenRouter
-16. Airtable y persistencia
-
-Las operaciones con Airtable se realizan mediante librerías estándar de Python siempre que sea posible.
-
-Se prioriza:
-
-urllib.request
-
-en lugar de introducir dependencias adicionales innecesarias.
-
-Las operaciones principales son:
-
-GET  -> recuperar memoria
-POST -> guardar consultas y respuestas
-POST -> guardar cambios de identidad
-17. Telegram
-
-Telegram actúa como una de las principales interfaces remotas de Kurara OS.
-
-El bot permite:
-
-Consultar al asistente.
-Recibir respuestas.
-Mantener la memoria mediante Airtable.
-Cambiar la identidad.
-Ejecutar Kurara OS desde un dispositivo móvil.
-Servir como futura interfaz de control del sistema.
-
-Comandos básicos:
-
-/start
-/help
-
-El resto de mensajes pueden procesarse como consultas normales.
-
-18. GitHub Actions
-
-GitHub Actions proporciona la infraestructura de ejecución en la nube sin necesidad de mantener un servidor personal 24/7.
-
-El sistema permite:
-
-workflow_dispatch
-
-para ejecutar consultas manuales.
-
-También puede utilizarse:
-
---telegram-bot
-
-para iniciar el modo de recepción mediante Telegram.
-
-19. Procesamiento multimedia
-
-La arquitectura contempla procesamiento de vídeo y audio.
-
-Herramientas utilizadas o previstas:
-
-FFmpeg
-yt-dlp
-Whisper
-
-Flujo previsto:
-
-Vídeo
-  |
-  v
-Extracción de audio
-  |
-  v
-Whisper
-  |
-  v
-Texto
-  |
-  v
-Kurara OS
-
-Esto permite que futuras herramientas especializadas puedan utilizar información procedente de vídeo y audio.
-
-20. Principios de desarrollo
 No romper capacidades existentes
 
-Las nuevas funciones deben integrarse sin eliminar funcionalidades que ya funcionan.
+Toda evolución debe conservar las funcionalidades que ya funcionan.
 
-Proveedores intercambiables
+Antes de sustituir una implementación:
 
-El sistema debe poder cambiar de proveedor LLM sin rediseñar toda la arquitectura.
-
-Coste bajo
-
-Siempre que sea posible se deben priorizar:
-
-modelos gratuitos,
-APIs gratuitas,
-GitHub Actions,
-servicios con free tier,
-herramientas locales.
+identificar qué hace actualmente;
+conservar su comportamiento;
+añadir la nueva capacidad;
+comprobar compatibilidad;
+eliminar código únicamente cuando sea seguro.
 Modularidad
 
-Cada nueva capacidad debe poder evolucionar como un módulo independiente.
+Cada componente debe poder sustituirse sin reconstruir todo el sistema.
+
+Ejemplo:
+
+LLM
+ ↓
+Router
+ ↓
+Mission Control
+ ↓
+Agent
+ ↓
+Tool
+
+Cada capa debe tener responsabilidades claras.
+
+Bajo coste
+
+Prioridad:
+
+herramientas gratuitas;
+infraestructura existente;
+GitHub Actions;
+APIs gratuitas;
+modelos gratuitos;
+servicios de bajo coste únicamente cuando aporten una capacidad real.
+
+No añadir infraestructura por complejidad estética.
 
 Simplicidad
 
-No introducir complejidad arquitectónica si no aporta una capacidad real.
+La complejidad solo debe introducirse cuando permita una capacidad real.
 
-Seguridad
+No crear abstracciones innecesarias.
 
-Nunca:
+##24. Estructura conceptual del proyecto
 
-hardcodear API keys,
-publicar secretos,
-almacenar credenciales dentro del código,
-introducir tokens directamente en Git.
-Persistencia
+jarvis-os/
+│
+├── jarvis.py
+│
+├── CLAUDE.md
+│
+├── .env
+│
+└── .github/
+    └── workflows/
+        └── run_jarvis.yml
 
-Las decisiones importantes del sistema deben poder sobrevivir a una nueva ejecución.
+La estructura podrá evolucionar posteriormente hacia una separación más clara:
 
-21. Próximos Objetivos de Escalabilidad
+kurara-os/
+│
+├── core/
+│   └── mark1/
+│
+├── mission_control/
+│
+├── agents/
+│   ├── games/
+│   ├── finance/
+│   ├── video_editor/
+│   └── systems_iot/
+│
+├── memory/
+│
+├── tools/
+│
+├── telemetry/
+│
+├── CLAUDE.md
+│
+└── .github/
+    └── workflows/
 
-La evolución de Kurara OS se realizará progresivamente mediante módulos especializados.
+Esta separación es conceptual y no implica que todos los directorios deban crearse inmediatamente.
 
-21.1 Módulo de Ejecución de Proyectos vía Telegram
+##25. Roadmap
+MARK 1 — Núcleo Orquestador
+[x] Núcleo Python
+[x] Entrada de consultas
+[x] Integración LLM
+[x] Router
+[x] Gemini
+[x] OpenRouter
+[x] openrouter/free
+[x] Ejecución mediante GitHub Actions
+[x] Variables de entorno
 
-Objetivo:
+Mission Control
+[ ] Selector semántico
+[ ] Registro de agentes
+[ ] Routing por dominio
+[ ] Contexto por agente
+[ ] Recuperación de memoria
+[ ] Delegación de tareas
+[ ] Coordinación multiagente
 
-Permitir enviar desde el móvil comandos relacionados con desarrollo y proyectos directamente a Kurara OS.
+Agentes
+[ ] 🎮 Kurara (Games)
+[ ] 📈 Kurara (Finance)
+[ ] 🎬 Kurara (Video Editor)
+[ ] ⚙️ Kurara (Systems & IoT)
 
-Flujo conceptual:
+Integraciones
+[ ] Airtable
+[ ] Telegram
+[ ] Twitch
+[ ] GitHub Actions
+[ ] FFmpeg
+[ ] Whisper
+[ ] n8n
+[ ] N8N_WEBHOOK_URL
 
-Móvil
-  |
-  v
-Telegram
-  |
-  v
-Kurara OS
-  |
-  v
-Módulo de Ejecución de Proyectos
-  |
-  +----> interpretar comando
-  +----> seleccionar proyecto
-  +----> ejecutar tarea
-  +----> comprobar resultado
-  +----> informar por Telegram
+Cabina de mandos
+[ ] Mission Control visual
+[ ] Telemetría
+[ ] Estado de agentes
+[ ] Estado de misiones
+[ ] Historial
+[ ] Monitorización
+[ ] Visualización de memoria
+[ ] Panel de herramientas
 
-Este módulo permitirá evolucionar Telegram desde una simple interfaz de consultas hacia una interfaz de control remoto del entorno de desarrollo.
+##26. Evolución mediante MARKs
 
-Debe contemplar progresivamente:
+Kurara OS utiliza el concepto de MARK para identificar generaciones importantes de la arquitectura.
 
-Selección de proyecto.
-Ejecución de comandos.
-Modificación de archivos.
-Comprobaciones.
-Ejecución de tests.
-Generación de informes.
-Confirmaciones antes de operaciones sensibles.
-21.2 Módulo Especializado de Consultas de Videojuegos y Finanzas Personales
+MARK 1
+└── El Núcleo Orquestador
 
-Kurara OS incorporará módulos especializados para consultas que requieran contexto específico.
+MARK 2
+└── Evolución futura de Mission Control
 
-Videojuegos
+MARK 3
+└── Evolución futura multiagente
 
-El módulo deberá poder especializarse en:
+...
 
-Información de juegos.
-Builds.
-Progresión.
-Objetos.
-Estrategias.
-Eventos.
-Actualizaciones.
-Análisis de contenido.
-Finanzas personales
+Cada MARK debe representar una evolución arquitectónica significativa y no simplemente un cambio menor de código.
 
-El módulo deberá orientarse a:
+El objetivo es poder identificar claramente qué capacidades pertenecen a cada generación.
 
-Seguimiento financiero personal.
-Presupuestos.
-Ahorro.
-Inversiones.
-Evolución patrimonial.
-Análisis de datos introducidos por el usuario.
-Consultas sobre la información financiera almacenada.
+##27. Principio final
 
-Estos módulos deberán funcionar como especialistas que proporcionen información estructurada al núcleo central de Kurara OS.
+Kurara OS no debe convertirse simplemente en un chatbot con muchas funciones.
 
-21.3 Cerebro Orquestador de Agentes
+El objetivo es construir un sistema donde:
 
-Objetivo estratégico principal:
+                 KURARA OS
+                     │
+                     ▼
+              MISSION CONTROL
+                     │
+          ┌──────────┼──────────┐
+          │          │          │
+          ▼          ▼          ▼
+        GAMES     FINANCE     VIDEO
+          │          │          │
+          └──────────┼──────────┘
+                     │
+                     ▼
+               SYSTEMS & IoT
+                     │
+                     ▼
+                  TOOLS
+                     │
+          ┌──────────┴──────────┐
+          ▼                     ▼
+       MEMORY               TELEMETRY
+          │                     │
+          └──────────┬──────────┘
+                     ▼
+              FUTURA CABINA
+               DE MANDOS
 
-Convertir Kurara OS en el director central de agentes especializados.
+El usuario debe interactuar con Kurara, mientras que el sistema decide internamente qué agente, memoria y herramientas son necesarias.
 
-Kurara OS deberá analizar cada tarea y decidir qué agentes especializados de Claude deben activarse.
+MARK 1 es el primer núcleo de esta arquitectura.
 
-Arquitectura conceptual:
-                         +----------------+
-                         |    KURARA OS   |
-                         |   ORQUESTADOR  |
-                         +-------+--------+
-                                 |
-                 +---------------+---------------+
-                 |               |               |
-                 v               v               v
-          +------------+   +------------+   +------------+
-          | Agente     |   | Agente     |   | Agente     |
-          | Desarrollo |   | Videojuegos|   | Finanzas   |
-          +------------+   +------------+   +------------+
-                 |               |               |
-                 +---------------+---------------+
-                                 |
-                                 v
-                         +---------------+
-                         |  Síntesis de  |
-                         |    Kurara OS  |
-                         +-------+-------+
-                                 |
-                                 v
-                            Respuesta
-                         +----------------+
-                         |    KURARA OS   |
-                         |   ORQUESTADOR  |
-                         +-------+--------+
-                                 |
-                 +---------------+---------------+
-                 |               |               |
-                 v               v               v
-          +------------+   +------------+   +------------+
-          | Agente     |   | Agente     |   | Agente     |
-          | Desarrollo |   | Videojuegos|   | Finanzas   |
-          +------------+   +------------+   +------------+
-                 |               |               |
-                 +---------------+---------------+
-                                 |
-                                 v
-                         +---------------+
-                         |  Síntesis de  |
-                         |    Kurara OS  |
-                         +-------+-------+
-                                 |
-                                 v
-                            Respuesta
-                            La visión es que Kurara OS actúe como el cerebro coordinador y pueda decidir qué agentes especializados de Claude deben activarse para cada tarea.
+Mission Control es el cerebro de coordinación.
 
-Ejemplo para programación:
+Los cuatro agentes especializados son las capacidades de dominio.
 
-Consulta de programación
-        |
-        v
-Kurara OS
-        |
-        +----> Agente de Desarrollo
-        +----> Agente de Código
-        |
-        v
-Síntesis
+Airtable proporciona memoria externa especializada.
 
-Ejemplo para finanzas:
+N8N_WEBHOOK_URL prepara la futura capa de telemetría y control visual.
 
-Consulta financiera
-        |
-        v
-Kurara OS
-        |
-        +----> Agente de Finanzas
-        +----> Agente de Análisis
-        |
-        v
-Síntesis
-
-Ejemplo para videojuegos:
-
-Consulta sobre videojuegos
-        |
-        v
-Kurara OS
-        |
-        +----> Agente de Videojuegos
-        +----> Agente de Investigación
-        |
-        v
-Síntesis
-
-La selección de agentes deberá ser dinámica y depender de la naturaleza de la tarea.
-
-La arquitectura deberá permitir añadir nuevos agentes sin modificar el núcleo principal.
-
-22. Evolución futura
-
-Posibles módulos futuros:
-
-Kurara OS
-   |
-   +---- Memoria
-   |
-   +---- Router LLM
-   |
-   +---- Telegram
-   |
-   +---- Web
-   |
-   +---- Vídeo
-   |
-   +---- Código
-   |
-   +---- Desarrollo
-   |
-   +---- Videojuegos
-   |
-   +---- Finanzas
-   |
-   +---- Agentes especializados
-   |
-   +---- Orquestador
-   |
-   +---- Ollama / modelos locales
-   |
-   +---- Alertas automáticas
-   |
-   +---- Discord
-23. Modelo local
-
-Una futura capa de resiliencia contempla utilizar modelos locales mediante:
-
-Ollama
-
-Arquitectura prevista:
-
-Gemini
-   |
-   | fallo
-   v
-OpenRouter
-   |
-   | fallo
-   v
-Modelo local / Ollama
-
-Esto permitiría reducir la dependencia de servicios externos y proporcionar una última capa de disponibilidad.
-
-24. Sistema de herramientas
-
-La arquitectura futura contempla un sistema de herramientas que permita a Kurara OS decidir cuándo utilizar capacidades externas.
-
-Posibles herramientas:
-
-Web.
-Vídeo.
-Audio.
-Código.
-GitHub.
-Telegram.
-Airtable.
-Finanzas personales.
-Videojuegos.
-Automatización.
-Agentes especializados.
-
-El objetivo es que las herramientas sean módulos independientes y reemplazables.
-
-25. Alertas
-
-Se contempla incorporar alertas automáticas mediante:
-
-Telegram.
-Discord.
-Otros canales futuros.
-
-Ejemplos:
-
-Error de proveedor
-Error de GitHub Actions
-Finalización de proyecto
-Resultado de una tarea
-Cambio importante en memoria
-Eventos programados
-26. Filosofía final del proyecto
-
-Kurara OS debe evolucionar como un sistema, no como un único script monolítico.
-
-La arquitectura final buscada es:
-
-                    KURARA OS
-                       |
-                +------+------+
-                | ORQUESTADOR |
-                +------+------+
-                       |
-       +---------------+---------------+
-       |               |               |
-       v               v               v
-    Memoria        Herramientas     Agentes
-       |               |               |
-       v               v               v
-   Airtable       Web / Vídeo      Especialistas
-                       |               |
-                       +-------+-------+
-                               |
-                               v
-                         Modelo LLM
-                               |
-                               v
-                           Respuesta
-                               |
-                               v
-                     Persistencia / Alertas
-
-Principios fundamentales:
-
-Kurara OS es el núcleo central.
-La memoria debe persistir.
-Los proveedores deben ser intercambiables.
-Los agentes deben ser especializados y reemplazables.
-El orquestador debe decidir qué capacidades activar.
-Telegram debe convertirse progresivamente en una interfaz de control.
-Los módulos deben poder crecer independientemente.
-La arquitectura debe mantenerse sencilla mientras sea suficiente.
-Las nuevas capacidades no deben romper las existentes.
-El objetivo final es disponer de un sistema personal de IA modular, persistente, económico y extensible.
+La arquitectura debe evolucionar progresivamente sin sacrificar las capacidades que ya funcionan.               
