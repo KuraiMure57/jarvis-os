@@ -71,6 +71,7 @@ TELEGRAM_CHAT_ID = os.getenv(
     "TELEGRAM_CHAT_ID"
 )
 
+# Variable opcional para telemetría visual mediante n8n.
 N8N_WEBHOOK_URL = os.getenv(
     "N8N_WEBHOOK_URL"
 )
@@ -90,17 +91,25 @@ def validate_environment(require_telegram=False):
         missing.append("OPENROUTER_API_KEY")
 
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
-        missing.append("AIRTABLE_PERSONAL_ACCESS_TOKEN")
+        missing.append(
+            "AIRTABLE_PERSONAL_ACCESS_TOKEN"
+        )
 
     if not AIRTABLE_BASE_ID:
-        missing.append("AIRTABLE_BASE_ID")
+        missing.append(
+            "AIRTABLE_BASE_ID"
+        )
 
     if require_telegram:
         if not TELEGRAM_BOT_TOKEN:
-            missing.append("TELEGRAM_BOT_TOKEN")
+            missing.append(
+                "TELEGRAM_BOT_TOKEN"
+            )
 
         if not TELEGRAM_CHAT_ID:
-            missing.append("TELEGRAM_CHAT_ID")
+            missing.append(
+                "TELEGRAM_CHAT_ID"
+            )
 
     if missing:
         raise RuntimeError(
@@ -114,18 +123,25 @@ def validate_environment(require_telegram=False):
 # ============================================================
 
 def compress_prompt(prompt):
+    """
+    Compresor Headroom ligero.
+
+    Reduce espacios innecesarios y evita que el contexto
+    generado por memoria crezca de forma innecesaria.
+    """
+
     text = str(prompt).strip()
 
     text = re.sub(
         r"[ \t]+",
         " ",
-        text,
+        text
     )
 
     text = re.sub(
         r"\n{3,}",
         "\n\n",
-        text,
+        text
     )
 
     if len(text) > MEMORY_MAX_CHARS:
@@ -151,6 +167,13 @@ def estimate_tokens_saved(
     original_text,
     compressed_text,
 ):
+    """
+    Estimación ligera de tokens ahorrados por Headroom.
+
+    No pretende sustituir el contador real del proveedor.
+    Se utiliza únicamente como métrica de telemetría.
+    """
+
     original_length = len(
         str(original_text)
     )
@@ -180,6 +203,15 @@ def send_telemetry_to_panel(
     tokens_ahorrados,
     estado,
 ):
+    """
+    Envía telemetría opcional al panel visual mediante n8n.
+
+    Esta función es deliberadamente no bloqueante para la
+    arquitectura principal: si N8N_WEBHOOK_URL no existe,
+    está vacío o la petición falla, el error se ignora
+    silenciosamente y Kurara continúa funcionando.
+    """
+
     if not N8N_WEBHOOK_URL:
         return
 
@@ -303,6 +335,13 @@ def airtable_request(
 
 
 def get_airtable_history():
+    """
+    Recupera memoria conversacional normal.
+
+    Las memorias fijadas y la identidad se excluyen del historial
+    normal para ahorrar tokens.
+    """
+
     response = airtable_request(
         "GET",
         params={
@@ -347,6 +386,13 @@ def get_airtable_history():
 
 
 def get_airtable_fixed_knowledge():
+    """
+    Recupera exclusivamente conocimiento fijado.
+
+    Estas entradas funcionan como memoria de largo plazo y no
+    se mezclan con el historial conversacional para ahorrar tokens.
+    """
+
     response = airtable_request(
         "GET",
         params={
@@ -538,6 +584,13 @@ def save_identity_directive(
 # ============================================================
 
 def condense_history(history):
+    """
+    Condensa las últimas interacciones normales.
+
+    El conocimiento fijado NO entra aquí porque se recupera
+    mediante get_airtable_fixed_knowledge().
+    """
+
     if not history:
         return "No existe historial previo."
 
@@ -1064,6 +1117,17 @@ def query_requires_technical_agent(
 
 
 def select_agent(query):
+    """
+    Cerebro Orquestador Central.
+
+    Prioridad:
+    1. Editor de Vídeo / Automatización
+    2. Videojuegos / Memoria Cruzada
+    3. Inversiones / Análisis de Riesgo
+    4. Arquitectura / soporte técnico
+    5. Arquitecto como agente generalista
+    """
+
     normalized = normalize_text_for_agent_selection(
         query
     )
@@ -1238,56 +1302,7 @@ def build_orchestrated_prompt(
         agent
     )
 
-    system_context = (
-        f"{label}\n\n"
-        f"Motivo de asignación: {agent['reason']}\n\n"
-        "DIRECTIVA DEL AGENTE ESPECIALIZADO:\n"
-        f"{agent['directive']}\n\n"
-    )
-
-    if fixed_knowledge:
-        system_context += (
-            "MEMORIA DE CONOCIMIENTO FIJADO RELEVANTE:\n"
-            f"{fixed_knowledge}\n\n"
-        )
-
-    system_prompt = compress_prompt(
-        (
-            f"{system_prompt}\n\n"
-            f"{system_context}"
-        ).strip()
-    )
-
-    memoria_previa = compress_prompt(
-        str(
-            memory or "No existe historial previo."
-        ).strip()
-    )
-
-    compressed_query = compress_prompt(
-        str(consulta).strip()
-    )
-
-    # ========================================================
-    # PROMPT UNIFICADO
-    #
-    # IMPORTANTE:
-    # La petición del usuario aparece explícitamente como
-    # "PETICIÓN OBLIGATORIA DEL USUARIO" y la última directiva
-    # obliga al modelo a contestar inmediatamente.
-    #
-    # El bloque superior se mantiene compacto para reducir
-    # saturación en OpenRouter/free.
-    # ========================================================
-
-    full_prompt = (
-        f"CONTEXTO DE SISTEMA:\n{system_prompt}\n\n"
-        f"HISTORIAL DE MEMORIA:\n{memoria_previa}\n\n"
-        f"PETICIÓN OBLIGATORIA DEL USUARIO:\n{compressed_query}\n\n"
-        f"DIRECTIVA CRÍTICA: Responde a la petición del usuario de forma inmediata en este mensaje usando tu rol. No hagas preguntas de vuelta si la información ya está en la petición."
-    )
-
-    raw_prompt = build_prompt_with_memory(
+    prompt_with_memory = build_prompt_with_memory(
         consulta,
         memory,
         system_prompt=system_prompt,
@@ -1295,13 +1310,26 @@ def build_orchestrated_prompt(
         agent_directive=agent["directive"],
     )
 
+    raw_prompt = (
+        f"{label}\n\n"
+        f"Motivo de asignación: "
+        f"{agent['reason']}\n\n"
+        "Sigue estrictamente la directiva del agente "
+        "especializado.\n\n"
+        f"{prompt_with_memory}"
+    )
+
+    compressed_prompt = compress_prompt(
+        raw_prompt
+    )
+
     tokens_saved = estimate_tokens_saved(
         raw_prompt,
-        full_prompt,
+        compressed_prompt,
     )
 
     return (
-        full_prompt,
+        compressed_prompt,
         tokens_saved,
     )
 
@@ -1606,6 +1634,10 @@ def process_jarvis_query(
         get_airtable_fixed_knowledge()
     )
 
+    # --------------------------------------------------------
+    # AGENTE EDITOR DE VÍDEO
+    # --------------------------------------------------------
+
     if agent["category"] == "video":
         (
             response,
@@ -1629,6 +1661,10 @@ def process_jarvis_query(
         )
 
         return response
+
+    # --------------------------------------------------------
+    # AGENTE EXPERTO EN VIDEOJUEGOS
+    # --------------------------------------------------------
 
     if agent["category"] == "gaming":
         if detect_fixed_knowledge_request(
@@ -1667,6 +1703,10 @@ def process_jarvis_query(
 
             return response
 
+    # --------------------------------------------------------
+    # MEMORIA Y HEADROOM
+    # --------------------------------------------------------
+
     memory = condense_history(
         history
     )
@@ -1691,9 +1731,27 @@ def process_jarvis_query(
         fixed_context,
     )
 
+    # --------------------------------------------------------
+    # LLAMADA AL CEREBRO LLM
+    # --------------------------------------------------------
+
     response, provider = ask_jarvis(
-        final_prompt
+        final_prompt,
+        system_prompt=system_prompt,
     )
+
+    # --------------------------------------------------------
+    # FIRMA OFICIAL DE IDENTIDAD DE MISSION CONTROL
+    # --------------------------------------------------------
+
+    response = (
+        f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
+        + response
+    )
+
+    # --------------------------------------------------------
+    # IDENTIDAD DE PERSISTENCIA POR SKILL
+    # --------------------------------------------------------
 
     if agent["category"] == "finance":
         persistence_provider = FINANCE_PROVIDER
@@ -1707,11 +1765,22 @@ def process_jarvis_query(
     else:
         persistence_provider = ARCHITECT_PROVIDER
 
+    # --------------------------------------------------------
+    # GUARDADO EN AIRTABLE
+    # --------------------------------------------------------
+
     save_to_airtable(
         consulta,
         response,
         persistence_provider,
     )
+
+    # --------------------------------------------------------
+    # TELEMETRÍA N8N
+    #
+    # Se ejecuta justo después del guardado de la respuesta.
+    # Un fallo de n8n jamás puede romper Kurara OS.
+    # --------------------------------------------------------
 
     send_telemetry_to_panel(
         agente=agent["name"],
@@ -1850,6 +1919,9 @@ def telegram_help_message():
         "Intercepta el nombre del proyecto y prepara "
         "la ejecución remota mediante la integración "
         "con GitHub.\n\n"
+        "*/exit*\n"
+        "Activa el botón del pánico y detiene "
+        "el núcleo orquestador de Kurara OS.\n\n"
         "🧠 *ORQUESTACIÓN AUTOMÁTICA*\n\n"
         "Las consultas normales se analizan automáticamente "
         "y se asignan al agente especializado correspondiente."
@@ -1906,6 +1978,31 @@ def handle_telegram_command(
         )
 
         return True
+
+    # --------------------------------------------------------
+    # BOTÓN DEL PÁNICO
+    #
+    # Solo se acepta el comando exacto /exit, sin argumentos,
+    # y únicamente si el chat coincide con TELEGRAM_CHAT_ID.
+    # --------------------------------------------------------
+
+    if (
+        command == "/exit"
+        and text.strip() == "/exit"
+        and not arguments
+        and str(chat_id) == str(TELEGRAM_CHAT_ID)
+    ):
+        telegram_send_message(
+            chat_id,
+            "🚨 [Kurara OS] Botón del pánico activado. Procediendo a apagar el núcleo orquestador en la nube...",
+        )
+
+        telegram_send_message(
+            chat_id,
+            "🛑 Modo escucha finalizado con éxito. Núcleo orquestador desconectado.",
+        )
+
+        sys.exit(0)
 
     if command == "/ejecutar":
         if not arguments:
@@ -2014,14 +2111,6 @@ def process_telegram_message(
         return
 
     try:
-        telegram_send_message(
-            chat_id,
-            (
-                "[🧠 Orquestador] "
-                "Analizando la consulta..."
-            ),
-        )
-
         response = process_jarvis_query(
             text
         )
