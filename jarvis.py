@@ -60,7 +60,6 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
 )
-
 AIRTABLE_BASE_ID = os.getenv(
     "AIRTABLE_BASE_ID"
 )
@@ -68,7 +67,6 @@ AIRTABLE_BASE_ID = os.getenv(
 TELEGRAM_BOT_TOKEN = os.getenv(
     "TELEGRAM_BOT_TOKEN"
 )
-
 TELEGRAM_CHAT_ID = os.getenv(
     "TELEGRAM_CHAT_ID"
 )
@@ -263,13 +261,14 @@ def get_airtable_url():
     """
     Endpoint API oficial de Airtable.
 
-    El nombre de la tabla se mantiene codificado como Table%201
-    para evitar problemas con el espacio existente en Airtable.
+    Se mantiene Table%201 para evitar problemas con el espacio
+    existente en el nombre de la tabla.
     """
 
-    base_url = "https://api.airtable.com/v0"
-    tabla = "Table%201"
-    return f"{base_url}/{AIRTABLE_BASE_ID}/{tabla}"
+    return (
+        "https://api.airtable.com/v0/"
+        f"{AIRTABLE_BASE_ID}/Table%201"
+    )
 
 
 def get_airtable_headers():
@@ -1307,11 +1306,57 @@ def build_orchestrated_prompt(
     memory,
     fixed_knowledge,
 ):
+    """Construye el prompt unificado de Kurara OS.
+
+    El objetivo es evitar que OpenRouter/free se quede atrapado
+    en una presentación o en instrucciones de rol antes de atender
+    la petición real. Todo el contexto necesario queda organizado
+    en un único mensaje de usuario y la última directiva obliga a
+    responder inmediatamente.
+    """
+
     label = build_orchestrator_label(
         agent
     )
 
-    prompt_with_memory = build_prompt_with_memory(
+    system_context = (
+        f"{label}\n\n"
+        f"Motivo de asignación: {agent['reason']}\n\n"
+        "DIRECTIVA DEL AGENTE ESPECIALIZADO:\n"
+        f"{agent['directive']}\n\n"
+    )
+
+    if fixed_knowledge:
+        system_context += (
+            "MEMORIA DE CONOCIMIENTO FIJADO RELEVANTE:\n"
+            f"{fixed_knowledge}\n\n"
+        )
+
+    system_prompt = compress_prompt(
+        (
+            f"{system_prompt}\n\n"
+            f"{system_context}"
+        ).strip()
+    )
+
+    memoria_previa = compress_prompt(
+        str(
+            memory or "No existe historial previo."
+        ).strip()
+    )
+
+    compressed_query = compress_prompt(
+        str(consulta).strip()
+    )
+
+    full_prompt = (
+        f"CONTEXTO DE SISTEMA:\n{system_prompt}\n\n"
+        f"HISTORIAL DE MEMORIA:\n{memoria_previa}\n\n"
+        f"PETICIÓN OBLIGATORIA DEL USUARIO:\n{compressed_query}\n\n"
+        f"DIRECTIVA CRÍTICA: Responde a la petición del usuario de forma inmediata en este mensaje usando tu rol. No hagas preguntas de vuelta si la información ya está en la petición."
+    )
+
+    raw_prompt = build_prompt_with_memory(
         consulta,
         memory,
         system_prompt=system_prompt,
@@ -1319,25 +1364,13 @@ def build_orchestrated_prompt(
         agent_directive=agent["directive"],
     )
 
-    raw_prompt = (
-        f"{label}\n\n"
-        f"Motivo de asignación: {agent['reason']}\n\n"
-        "Sigue estrictamente la directiva del agente "
-        "especializado.\n\n"
-        f"{prompt_with_memory}"
-    )
-
-    compressed_prompt = compress_prompt(
-        raw_prompt
-    )
-
     tokens_saved = estimate_tokens_saved(
         raw_prompt,
-        compressed_prompt,
+        full_prompt,
     )
 
     return (
-        compressed_prompt,
+        full_prompt,
         tokens_saved,
     )
 
@@ -1744,8 +1777,7 @@ def process_jarvis_query(
     # --------------------------------------------------------
 
     response, provider = ask_jarvis(
-        final_prompt,
-        system_prompt=system_prompt,
+        final_prompt
     )
 
     # --------------------------------------------------------
