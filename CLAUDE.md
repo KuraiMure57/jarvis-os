@@ -177,43 +177,43 @@ posibles dependencias entre agentes.
 
 La decisión conceptual sigue este flujo:
 
-          PETICIÓN
-
-             │
-             
-             ▼
-   
-  INTERPRETACIÓN SEMÁNTICA
-
-             │
-             
-             ▼
-   
-  IDENTIFICACIÓN DEL DOMINIO
-          
-             │
-             
-             ▼
-   
-    SELECCIÓN DEL AGENTE
-
-             │
-             
-             ▼
+            PETICIÓN
+  
+               │
+               
+               ▼
      
-  RECUPERACIÓN DE CONTEXTO
-
-             │
-             
-             ▼
-             
-          EJECUCIÓN
-          
-             │
-             
-             ▼
-   
-RESULTADO
+    INTERPRETACIÓN SEMÁNTICA
+  
+               │
+               
+               ▼
+     
+    IDENTIFICACIÓN DEL DOMINIO
+            
+               │
+               
+               ▼
+     
+      SELECCIÓN DEL AGENTE
+  
+               │
+               
+               ▼
+       
+    RECUPERACIÓN DE CONTEXTO
+  
+               │
+               
+               ▼
+               
+            EJECUCIÓN
+            
+               │
+               
+               ▼
+     
+            RESULTADO
 
 El selector debe permitir que la arquitectura crezca en el futuro sin tener que reescribir el núcleo cada vez que aparezca un nuevo agente.
 
