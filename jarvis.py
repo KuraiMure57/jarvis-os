@@ -71,7 +71,6 @@ TELEGRAM_CHAT_ID = os.getenv(
     "TELEGRAM_CHAT_ID"
 )
 
-# Variable opcional para telemetría visual mediante n8n.
 N8N_WEBHOOK_URL = os.getenv(
     "N8N_WEBHOOK_URL"
 )
@@ -91,25 +90,17 @@ def validate_environment(require_telegram=False):
         missing.append("OPENROUTER_API_KEY")
 
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
-        missing.append(
-            "AIRTABLE_PERSONAL_ACCESS_TOKEN"
-        )
+        missing.append("AIRTABLE_PERSONAL_ACCESS_TOKEN")
 
     if not AIRTABLE_BASE_ID:
-        missing.append(
-            "AIRTABLE_BASE_ID"
-        )
+        missing.append("AIRTABLE_BASE_ID")
 
     if require_telegram:
         if not TELEGRAM_BOT_TOKEN:
-            missing.append(
-                "TELEGRAM_BOT_TOKEN"
-            )
+            missing.append("TELEGRAM_BOT_TOKEN")
 
         if not TELEGRAM_CHAT_ID:
-            missing.append(
-                "TELEGRAM_CHAT_ID"
-            )
+            missing.append("TELEGRAM_CHAT_ID")
 
     if missing:
         raise RuntimeError(
@@ -123,13 +114,6 @@ def validate_environment(require_telegram=False):
 # ============================================================
 
 def compress_prompt(prompt):
-    """
-    Compresor Headroom ligero.
-
-    Reduce espacios innecesarios y evita que el contexto
-    generado por memoria crezca de forma innecesaria.
-    """
-
     text = str(prompt).strip()
 
     text = re.sub(
@@ -167,13 +151,6 @@ def estimate_tokens_saved(
     original_text,
     compressed_text,
 ):
-    """
-    Estimación ligera de tokens ahorrados por Headroom.
-
-    No pretende sustituir el contador real del proveedor.
-    Se utiliza únicamente como métrica de telemetría.
-    """
-
     original_length = len(
         str(original_text)
     )
@@ -203,15 +180,6 @@ def send_telemetry_to_panel(
     tokens_ahorrados,
     estado,
 ):
-    """
-    Envía telemetría opcional al panel visual mediante n8n.
-
-    Esta función es deliberadamente no bloqueante para la
-    arquitectura principal: si N8N_WEBHOOK_URL no existe,
-    está vacío o la petición falla, el error se ignora
-    silenciosamente y Kurara continúa funcionando.
-    """
-
     if not N8N_WEBHOOK_URL:
         return
 
@@ -258,17 +226,9 @@ def send_telemetry_to_panel(
 # ============================================================
 
 def get_airtable_url():
-    """
-    Endpoint API oficial de Airtable.
-
-    Se mantiene Table%201 para evitar problemas con el espacio
-    existente en el nombre de la tabla.
-    """
-
-    return (
-        "https://api.airtable.com/v0/"
-        f"{AIRTABLE_BASE_ID}/Table%201"
-    )
+    base_url = "https://api.airtable.com/v0"
+    tabla = "Table%201"
+    return f"{base_url}/{AIRTABLE_BASE_ID}/{tabla}"
 
 
 def get_airtable_headers():
@@ -343,13 +303,6 @@ def airtable_request(
 
 
 def get_airtable_history():
-    """
-    Recupera memoria conversacional normal.
-
-    Las memorias fijadas y la identidad se excluyen del historial
-    normal para ahorrar tokens.
-    """
-
     response = airtable_request(
         "GET",
         params={
@@ -394,13 +347,6 @@ def get_airtable_history():
 
 
 def get_airtable_fixed_knowledge():
-    """
-    Recupera exclusivamente conocimiento fijado.
-
-    Estas entradas funcionan como memoria de largo plazo y no
-    se mezclan con el historial conversacional para ahorrar tokens.
-    """
-
     response = airtable_request(
         "GET",
         params={
@@ -592,13 +538,6 @@ def save_identity_directive(
 # ============================================================
 
 def condense_history(history):
-    """
-    Condensa las últimas interacciones normales.
-
-    El conocimiento fijado NO entra aquí porque se recupera
-    mediante get_airtable_fixed_knowledge().
-    """
-
     if not history:
         return "No existe historial previo."
 
@@ -1125,17 +1064,6 @@ def query_requires_technical_agent(
 
 
 def select_agent(query):
-    """
-    Cerebro Orquestador Central.
-
-    Prioridad:
-    1. Editor de Vídeo / Automatización
-    2. Videojuegos / Memoria Cruzada
-    3. Inversiones / Análisis de Riesgo
-    4. Arquitectura / soporte técnico
-    5. Arquitecto como agente generalista
-    """
-
     normalized = normalize_text_for_agent_selection(
         query
     )
@@ -1306,15 +1234,6 @@ def build_orchestrated_prompt(
     memory,
     fixed_knowledge,
 ):
-    """Construye el prompt unificado de Kurara OS.
-
-    El objetivo es evitar que OpenRouter/free se quede atrapado
-    en una presentación o en instrucciones de rol antes de atender
-    la petición real. Todo el contexto necesario queda organizado
-    en un único mensaje de usuario y la última directiva obliga a
-    responder inmediatamente.
-    """
-
     label = build_orchestrator_label(
         agent
     )
@@ -1348,6 +1267,18 @@ def build_orchestrated_prompt(
     compressed_query = compress_prompt(
         str(consulta).strip()
     )
+
+    # ========================================================
+    # PROMPT UNIFICADO
+    #
+    # IMPORTANTE:
+    # La petición del usuario aparece explícitamente como
+    # "PETICIÓN OBLIGATORIA DEL USUARIO" y la última directiva
+    # obliga al modelo a contestar inmediatamente.
+    #
+    # El bloque superior se mantiene compacto para reducir
+    # saturación en OpenRouter/free.
+    # ========================================================
 
     full_prompt = (
         f"CONTEXTO DE SISTEMA:\n{system_prompt}\n\n"
@@ -1675,10 +1606,6 @@ def process_jarvis_query(
         get_airtable_fixed_knowledge()
     )
 
-    # --------------------------------------------------------
-    # AGENTE EDITOR DE VÍDEO
-    # --------------------------------------------------------
-
     if agent["category"] == "video":
         (
             response,
@@ -1702,10 +1629,6 @@ def process_jarvis_query(
         )
 
         return response
-
-    # --------------------------------------------------------
-    # AGENTE EXPERTO EN VIDEOJUEGOS
-    # --------------------------------------------------------
 
     if agent["category"] == "gaming":
         if detect_fixed_knowledge_request(
@@ -1744,10 +1667,6 @@ def process_jarvis_query(
 
             return response
 
-    # --------------------------------------------------------
-    # MEMORIA Y HEADROOM
-    # --------------------------------------------------------
-
     memory = condense_history(
         history
     )
@@ -1772,17 +1691,9 @@ def process_jarvis_query(
         fixed_context,
     )
 
-    # --------------------------------------------------------
-    # LLAMADA AL CEREBRO LLM
-    # --------------------------------------------------------
-
     response, provider = ask_jarvis(
         final_prompt
     )
-
-    # --------------------------------------------------------
-    # IDENTIDAD DE PERSISTENCIA POR SKILL
-    # --------------------------------------------------------
 
     if agent["category"] == "finance":
         persistence_provider = FINANCE_PROVIDER
@@ -1796,22 +1707,11 @@ def process_jarvis_query(
     else:
         persistence_provider = ARCHITECT_PROVIDER
 
-    # --------------------------------------------------------
-    # GUARDADO EN AIRTABLE
-    # --------------------------------------------------------
-
     save_to_airtable(
         consulta,
         response,
         persistence_provider,
     )
-
-    # --------------------------------------------------------
-    # TELEMETRÍA N8N
-    #
-    # Se ejecuta justo después del guardado de la respuesta.
-    # Un fallo de n8n jamás puede romper Kurara OS.
-    # --------------------------------------------------------
 
     send_telemetry_to_panel(
         agente=agent["name"],
@@ -1919,10 +1819,12 @@ def telegram_send_message(
 
 def telegram_help_message():
     return (
+        "```\n"
         "╔══════════════════════════════╗\n"
-        "║        *KURARA OS*           ║\n"
-        "║      *CENTRO DE CONTROL*     ║\n"
-        "╚══════════════════════════════╝\n\n"
+        "║          KURARA OS           ║\n"
+        "║       CENTRO DE CONTROL      ║\n"
+        "╚══════════════════════════════╝\n"
+        "```\n\n"
         "🧠 *CAPACIDADES ACTIVAS*\n\n"
         "• Cerebro Orquestador Central\n"
         "• Agente Editor de Vídeo\n"
