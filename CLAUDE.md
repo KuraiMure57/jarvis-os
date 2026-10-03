@@ -768,51 +768,51 @@ Esta separación es conceptual y no implica que todos los directorios deban crea
 
 ## 25. Roadmap
 
-MARK 1 — Núcleo Orquestador
-[x] Núcleo Python
-[x] Entrada de consultas
-[x] Integración LLM
-[x] Router
-[x] Gemini
-[x] OpenRouter
-[x] openrouter/free
-[x] Ejecución mediante GitHub Actions
-[x] Variables de entorno
+### MARK 1 — Núcleo Orquestador
+- [x] Núcleo Python
+- [x] Entrada de consultas
+- [x] Integración LLM
+- [x] Router
+- [x] Gemini
+- [x] OpenRouter
+- [x] openrouter/free
+- [x] Ejecución mediante GitHub Actions
+- [x] Variables de entorno
 
-Mission Control
-[ ] Selector semántico
-[ ] Registro de agentes
-[ ] Routing por dominio
-[ ] Contexto por agente
-[ ] Recuperación de memoria
-[ ] Delegación de tareas
-[ ] Coordinación multiagente
+### Mission Control
+- [ ] Selector semántico
+- [ ] Registro de agentes
+- [ ] Routing por dominio
+- [ ] Contexto por agente
+- [ ] Recuperación de memoria
+- [ ] Delegación de tareas
+- [ ] Coordinación multiagente
 
-Agentes
-[ ] 🎮 Kurara (Games)
-[ ] 📈 Kurara (Finance)
-[ ] 🎬 Kurara (Video Editor)
-[ ] ⚙️ Kurara (Systems & IoT)
+### Agentes
+- [ ] 🎮 Kurara (Games)
+- [ ] 📈 Kurara (Finance)
+- [ ] 🎬 Kurara (Video Editor)
+- [ ] ⚙️ Kurara (Systems & IoT)
 
-Integraciones
-[ ] Airtable
-[ ] Telegram
-[ ] Twitch
-[ ] GitHub Actions
-[ ] FFmpeg
-[ ] Whisper
-[ ] n8n
-[ ] N8N_WEBHOOK_URL
+### Integraciones
+- [ ] Airtable
+- [ ] Telegram
+- [ ] Twitch
+- [ ] GitHub Actions
+- [ ] FFmpeg
+- [ ] Whisper
+- [ ] n8n
+- [ ] N8N_WEBHOOK_URL
 
-Cabina de mandos
-[ ] Mission Control visual
-[ ] Telemetría
-[ ] Estado de agentes
-[ ] Estado de misiones
-[ ] Historial
-[ ] Monitorización
-[ ] Visualización de memoria
-[ ] Panel de herramientas
+### Cabina de mandos
+- [ ] Mission Control visual
+- [ ] Telemetría
+- [ ] Estado de agentes
+- [ ] Estado de misiones
+- [ ] Historial
+- [ ] Monitorización
+- [ ] Visualización de memoria
+- [ ] Panel de herramientas
 
 ## 26. Evolución mediante MARKs
 
