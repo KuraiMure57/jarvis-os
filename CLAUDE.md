@@ -767,8 +767,8 @@ La estructura podrá evolucionar posteriormente hacia una separación más clara
 Esta separación es conceptual y no implica que todos los directorios deban crearse inmediatamente.
 
 ## 25. Roadmap
-MARK 1 — Núcleo Orquestador
 
+MARK 1 — Núcleo Orquestador
 [x] Núcleo Python
 [x] Entrada de consultas
 [x] Integración LLM
@@ -779,67 +779,39 @@ MARK 1 — Núcleo Orquestador
 [x] Ejecución mediante GitHub Actions
 [x] Variables de entorno
 
-
 Mission Control
-
 [ ] Selector semántico
-
 [ ] Registro de agentes
-
 [ ] Routing por dominio
-
 [ ] Contexto por agente
-
 [ ] Recuperación de memoria
-
 [ ] Delegación de tareas
-
 [ ] Coordinación multiagente
 
 Agentes
-
 [ ] 🎮 Kurara (Games)
-
 [ ] 📈 Kurara (Finance)
-
 [ ] 🎬 Kurara (Video Editor)
-
 [ ] ⚙️ Kurara (Systems & IoT)
 
 Integraciones
-
 [ ] Airtable
-
 [ ] Telegram
-
 [ ] Twitch
-
 [ ] GitHub Actions
-
 [ ] FFmpeg
-
 [ ] Whisper
-
 [ ] n8n
-
 [ ] N8N_WEBHOOK_URL
 
 Cabina de mandos
-
 [ ] Mission Control visual
-
 [ ] Telemetría
-
 [ ] Estado de agentes
-
 [ ] Estado de misiones
-
 [ ] Historial
-
 [ ] Monitorización
-
 [ ] Visualización de memoria
-
 [ ] Panel de herramientas
 
 ## 26. Evolución mediante MARKs
