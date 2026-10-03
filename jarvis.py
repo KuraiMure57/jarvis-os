@@ -31,6 +31,26 @@ TELEGRAM_POLL_TIMEOUT = 30
 TELEGRAM_REQUEST_TIMEOUT = 60
 TELEGRAM_API_URL = "https://api.telegram.org/bot"
 
+# ============================================================
+# AUTORELEVO ETERNO POR CÓDIGO
+# ============================================================
+
+# 5 h 50 min. El nuevo workflow tendrá tiempo para arrancar
+# antes de que el runner antiguo alcance su límite operativo.
+AUTO_HANDOFF_SECONDS = 21000
+
+GITHUB_API_URL = "https://api.github.com"
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY")
+GITHUB_WORKFLOW_FILE = os.getenv(
+    "KURARA_WORKFLOW_FILE",
+    "telegram_bot.yml",
+)
+GITHUB_REF_NAME = os.getenv(
+    "GITHUB_REF_NAME",
+    "main",
+)
+
 DEFAULT_ASSISTANT_NAME = "Kurara"
 
 IDENTITY_DIRECTIVE_MARKER = "__KURARA_IDENTITY__"
@@ -1668,6 +1688,11 @@ def process_jarvis_query(
             estado="completado",
         )
 
+        response = (
+            f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
+            + response
+        )
+
         return response
 
     # --------------------------------------------------------
@@ -1707,6 +1732,11 @@ def process_jarvis_query(
                 consulta=consulta,
                 tokens_ahorrados=0,
                 estado="conocimiento_fijado",
+            )
+
+            response = (
+                f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
+                + response
             )
 
             return response
@@ -1924,8 +1954,8 @@ def telegram_help_message():
         "la ejecución remota mediante la integración "
         "con GitHub.\n\n"
         "*/exit*\n"
-        "Activa el botón del pánico y apaga el núcleo "
-        "orquestador de forma limpia.\n\n"
+        "Activa el botón del pánico y detiene el núcleo "
+        "orquestador sin autoreactivación.\n\n"
         "🧠 *ORQUESTACIÓN AUTOMÁTICA*\n\n"
         "Las consultas normales se analizan automáticamente "
         "y se asignan al agente especializado correspondiente."
@@ -1971,18 +2001,10 @@ def handle_telegram_command(
         )
     )
 
-    if command in (
-        "/help",
-        "/ayuda",
-    ):
-        telegram_send_message(
-            chat_id,
-            telegram_help_message(),
-            parse_mode="Markdown",
-        )
-
-        return True
-
+    # El botón del pánico tiene prioridad absoluta sobre
+    # cualquier otra acción del analizador de comandos.
+    # Solo acepta el mensaje exacto /exit desde el chat
+    # autorizado; cualquier variante queda fuera de esta regla.
     if (
         command == "/exit"
         and text.strip() == "/exit"
@@ -1999,7 +2021,21 @@ def handle_telegram_command(
             "🛑 Modo escucha finalizado con éxito. Núcleo orquestador desconectado.",
         )
 
+        # No se ejecuta ninguna lógica de autorelevo después
+        # del botón del pánico. La salida del proceso es definitiva.
         sys.exit(0)
+
+    if command in (
+        "/help",
+        "/ayuda",
+    ):
+        telegram_send_message(
+            chat_id,
+            telegram_help_message(),
+            parse_mode="Markdown",
+        )
+
+        return True
 
     if command == "/ejecutar":
         if not arguments:
@@ -2138,10 +2174,196 @@ def process_telegram_message(
 
 
 # ============================================================
+# AUTORELEVO ETERNO POR CÓDIGO
+# ============================================================
+
+def get_github_workflow_file():
+    """
+    Obtiene el workflow que debe recibir el relevo.
+
+    KURARA_WORKFLOW_FILE permite fijarlo explícitamente. Como
+    respaldo se intenta obtener el nombre desde GITHUB_WORKFLOW_REF
+    y finalmente se utiliza telegram_bot.yml.
+    """
+
+    explicit_workflow = os.getenv(
+        "KURARA_WORKFLOW_FILE"
+    )
+
+    if explicit_workflow:
+        return explicit_workflow.strip()
+
+    workflow_ref = os.getenv(
+        "GITHUB_WORKFLOW_REF"
+    )
+
+    if workflow_ref:
+        workflow_part = workflow_ref.split(
+            "@",
+            1,
+        )[0]
+
+        workflow_name = workflow_part.rsplit(
+            "/",
+            1,
+        )[-1]
+
+        if workflow_name:
+            return workflow_name
+
+    return GITHUB_WORKFLOW_FILE
+
+
+def trigger_github_handoff():
+    """
+    Dispara una nueva ejecución limpia del workflow de Kurara OS.
+
+    La llamada utiliza exclusivamente urllib.request y el
+    GITHUB_TOKEN proporcionado por GitHub Actions.
+    """
+
+    token = os.getenv(
+        "GITHUB_TOKEN"
+    )
+
+    repository = os.getenv(
+        "GITHUB_REPOSITORY"
+    )
+
+    if not token:
+        raise RuntimeError(
+            "GITHUB_TOKEN no está disponible para ejecutar el autorelevo."
+        )
+
+    if not repository:
+        raise RuntimeError(
+            "GITHUB_REPOSITORY no está disponible para ejecutar el autorelevo."
+        )
+
+    workflow_file = get_github_workflow_file()
+
+    ref_name = os.getenv(
+        "GITHUB_REF_NAME"
+    ) or os.getenv(
+        "KURARA_HANDOFF_REF",
+        "main",
+    )
+
+    encoded_workflow = urllib.parse.quote(
+        workflow_file,
+        safe="",
+    )
+
+    url = (
+        f"{GITHUB_API_URL}/repos/"
+        f"{repository}/actions/workflows/"
+        f"{encoded_workflow}/dispatches"
+    )
+
+    payload = {
+        "ref": ref_name,
+    }
+
+    body = json.dumps(
+        payload,
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "Kurara-OS-Mark-1",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=30,
+        ) as response:
+            status = response.status
+
+            if status not in (
+                201,
+                202,
+                204,
+            ):
+                raise RuntimeError(
+                    "GitHub Actions devolvió un estado "
+                    f"inesperado: HTTP {status}."
+                )
+
+            return True
+
+    except urllib.error.HTTPError as error:
+        try:
+            response_body = error.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+        except Exception:
+            response_body = str(error)
+
+        raise RuntimeError(
+            "GitHub Actions rechazó el autorelevo: "
+            f"HTTP {error.code}: {response_body}"
+        ) from error
+
+    except urllib.error.URLError as error:
+        raise RuntimeError(
+            "No se pudo conectar con GitHub Actions "
+            f"durante el autorelevo: {error}"
+        ) from error
+
+
+def should_trigger_handoff(
+    start_timestamp,
+):
+    if start_timestamp is None:
+        return False
+
+    elapsed = time.time() - start_timestamp
+
+    return elapsed >= AUTO_HANDOFF_SECONDS
+
+
+def perform_automatic_handoff(
+    chat_id,
+):
+    """
+    Ejecuta el relevo solo después de procesar todas las
+    actualizaciones pendientes, garantizando que /exit tenga
+    prioridad sobre la autoreactivación.
+    """
+
+    telegram_send_message(
+        chat_id,
+        "🔄 [Kurara (Systems)] Iniciando relevo automático del núcleo orquestador en la nube tras 6 horas de guardia...",
+    )
+
+    trigger_github_handoff()
+
+    print(
+        "[Kurara OS] Nuevo workflow de GitHub Actions "
+        "disparado correctamente. Cerrando instancia actual."
+    )
+
+    sys.exit(0)
+
+
+# ============================================================
 # TELEGRAM BOT LOOP
 # ============================================================
 
-def run_telegram_bot():
+def run_telegram_bot(
+    start_timestamp,
+):
     validate_environment(
         require_telegram=True
     )
@@ -2207,6 +2429,17 @@ def run_telegram_bot():
                         message
                     )
 
+            # IMPORTANTE: la comprobación se realiza DESPUÉS de
+            # procesar todas las actualizaciones recibidas. Si el
+            # usuario ha enviado /exit antes del relevo, ese comando
+            # ejecutará sys.exit(0) y jamás llegará a este punto.
+            if should_trigger_handoff(
+                start_timestamp
+            ):
+                perform_automatic_handoff(
+                    TELEGRAM_CHAT_ID
+                )
+
         except KeyboardInterrupt:
             print(
                 "[Kurara OS] Bot detenido."
@@ -2229,6 +2462,10 @@ def run_telegram_bot():
 # ============================================================
 
 def main():
+    # Timestamp único de esta instancia. El reloj del autorelevo
+    # empieza exactamente cuando arranca main().
+    start_timestamp = time.time()
+
     if len(sys.argv) > 1:
         consulta = " ".join(
             sys.argv[1:]
@@ -2248,7 +2485,9 @@ def main():
         return
 
     if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
-        run_telegram_bot()
+        run_telegram_bot(
+            start_timestamp
+        )
 
         return
 
