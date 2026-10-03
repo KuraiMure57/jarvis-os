@@ -135,13 +135,13 @@ def compress_prompt(prompt):
     text = re.sub(
         r"[ \t]+",
         " ",
-        text
+        text,
     )
 
     text = re.sub(
         r"\n{3,}",
         "\n\n",
-        text
+        text,
     )
 
     if len(text) > MEMORY_MAX_CHARS:
@@ -258,9 +258,17 @@ def send_telemetry_to_panel(
 # ============================================================
 
 def get_airtable_url():
-    base_url = "https://api.airtable.com/v0"
-    tabla = "Table%201"
-    return f"{base_url}/{AIRTABLE_BASE_ID}/{tabla}"
+    """
+    Endpoint API oficial de Airtable.
+
+    Se mantiene Table%201 para evitar problemas con el espacio
+    existente en el nombre de la tabla.
+    """
+
+    return (
+        "https://api.airtable.com/v0/"
+        f"{AIRTABLE_BASE_ID}/Table%201"
+    )
 
 
 def get_airtable_headers():
@@ -1741,15 +1749,6 @@ def process_jarvis_query(
     )
 
     # --------------------------------------------------------
-    # FIRMA OFICIAL DE IDENTIDAD DE MISSION CONTROL
-    # --------------------------------------------------------
-
-    response = (
-        f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
-        + response
-    )
-
-    # --------------------------------------------------------
     # IDENTIDAD DE PERSISTENCIA POR SKILL
     # --------------------------------------------------------
 
@@ -1787,6 +1786,11 @@ def process_jarvis_query(
         consulta=consulta,
         tokens_ahorrados=tokens_saved,
         estado="completado",
+    )
+
+    response = (
+        f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
+        + response
     )
 
     return response
@@ -1920,8 +1924,8 @@ def telegram_help_message():
         "la ejecución remota mediante la integración "
         "con GitHub.\n\n"
         "*/exit*\n"
-        "Activa el botón del pánico y detiene "
-        "el núcleo orquestador de Kurara OS.\n\n"
+        "Activa el botón del pánico y apaga el núcleo "
+        "orquestador de forma limpia.\n\n"
         "🧠 *ORQUESTACIÓN AUTOMÁTICA*\n\n"
         "Las consultas normales se analizan automáticamente "
         "y se asignan al agente especializado correspondiente."
@@ -1978,13 +1982,6 @@ def handle_telegram_command(
         )
 
         return True
-
-    # --------------------------------------------------------
-    # BOTÓN DEL PÁNICO
-    #
-    # Solo se acepta el comando exacto /exit, sin argumentos,
-    # y únicamente si el chat coincide con TELEGRAM_CHAT_ID.
-    # --------------------------------------------------------
 
     if (
         command == "/exit"
