@@ -55,35 +55,35 @@ La arquitectura conceptual de Kurara OS es:
                               │
                               ▼
                   ┌─────────────────────────┐
-                  │       KURARA OS         │
-                  │                         │
-                  │ MARK 1                  │
-                  │ El Núcleo Orquestador   │
+                          KURARA OS         
+                                            
+                            MARK 1                  
+                     El Núcleo Orquestador  
                   └────────────┬────────────┘
                                │
                                ▼
                   ┌─────────────────────────┐
-                  │    MISSION CONTROL      │
-                  │                         │
-                  │ Selector semántico      │
-                  │ de intención            │
+                        MISSION CONTROL      
+                                            
+                      Selector semántico      
+                          de intención            
                   └────────────┬────────────┘
                                │
-             ┌─────────────────┼─────────────────┐
-             │                 │                 │
-             ▼                 ▼                 ▼
-      ┌────────────┐    ┌────────────┐    ┌────────────┐
-      │ 🎮 GAMES   │    │ 📈 FINANCE │    │ 🎬 VIDEO   │
-      │  Kurara    │    │  Kurara    │    │  Kurara    │
-      └─────┬──────┘    └─────┬──────┘    └─────┬──────┘
+             ┌─────────────────┼──────────────────┐
+             │                 │                  │
+             ▼                 ▼                  ▼
+      ┌────────────┐     ┌────────────┐     ┌────────────┐
+        🎮 GAMES          📈 FINANCE         🎬 VIDEO  
+         Kurara              Kurara             Kurara     
+      └─────┬──────┘     └─────┬──────┘     └─────┬──────┘
             │                  │                  │
             │                  │                  │
             └──────────────────┼──────────────────┘
                                │
                                ▼
                      ┌──────────────────┐
-                     │ ⚙️ SYSTEMS & IoT │
-                     │      Kurara      │
+                       ⚙️ SYSTEMS & IoT 
+                            Kurara      
                      └────────┬─────────┘
                               │
                               ▼
