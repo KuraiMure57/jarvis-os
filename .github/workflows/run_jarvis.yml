@@ -1,145 +1,49 @@
-name: Run Jarvis
+name: Kurara OS - Motor Eterno
 
 on:
   workflow_dispatch:
-    inputs:
-      consulta:
-        description: "Consulta que quieres hacerle a Jarvis"
-        required: false
-        type: string
-
-      url_video:
-        description: "Enlace opcional de YouTube o Twitch"
-        required: false
-        type: string
-
-  # Permite iniciar automáticamente el bot.
-  # GitHub Actions no mantiene un proceso 24/7 de forma permanente:
-  # cada ejecución tiene un límite de tiempo.
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "0 */5 * * *"
 
 jobs:
   run-jarvis:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
 
     steps:
-      - name: Checkout repository
+      - name: 📥 Descargar Kurara OS
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: 🐍 Configurar Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install Jarvis dependencies
+      - name: 📦 Instalar dependencias
         run: |
           python -m pip install --upgrade pip
           pip install google-genai openai python-dotenv
 
-      - name: Install video processing tools
-        if: ${{ github.event.inputs.url_video != '' }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          pip install --upgrade yt-dlp openai-whisper
-
-      - name: Download audio and transcribe video
-        if: ${{ github.event.inputs.url_video != '' }}
+      - name: 🔐 Configurar secretos
         env:
-          VIDEO_URL: ${{ github.event.inputs.url_video }}
-        run: |
-          set -e
-
-          mkdir -p video_processing
-
-          echo "Descargando únicamente el audio del vídeo..."
-
-          yt-dlp \
-            --no-playlist \
-            --extract-audio \
-            --audio-format mp3 \
-            --audio-quality 96K \
-            --format "bestaudio/best" \
-            --output "video_processing/audio.%(ext)s" \
-            "$VIDEO_URL"
-
-          AUDIO_FILE="video_processing/audio.mp3"
-
-          if [ ! -f "$AUDIO_FILE" ]; then
-            echo "ERROR: No se encontró el archivo de audio descargado."
-            exit 1
-          fi
-
-          echo "Iniciando transcripción con Whisper base..."
-
-          whisper "$AUDIO_FILE" \
-            --model base \
-            --task transcribe \
-            --output_dir video_processing \
-            --output_format txt \
-            --fp16 False
-
-          TRANSCRIPT_FILE="video_processing/audio.txt"
-
-          if [ ! -f "$TRANSCRIPT_FILE" ]; then
-            echo "ERROR: Whisper no generó la transcripción."
-            exit 1
-          fi
-
-          echo "Transcripción generada correctamente."
-
-          {
-            echo "CONTENIDO TRANSCRITO DEL VÍDEO:"
-            echo ""
-            cat "$TRANSCRIPT_FILE"
-            echo ""
-            echo "FIN DE LA TRANSCRIPCIÓN."
-          } > video_processing/transcript_context.txt
-
-          echo "TRANSCRIPT_FILE=video_processing/transcript_context.txt" >> "$GITHUB_ENV"
-
-          rm -f "$AUDIO_FILE"
-
-      - name: Prepare Jarvis query
-        if: ${{ github.event.inputs.consulta != '' }}
-        env:
-          USER_QUERY: ${{ github.event.inputs.consulta }}
-          TRANSCRIPT_FILE: ${{ env.TRANSCRIPT_FILE }}
-        run: |
-          if [ -n "$TRANSCRIPT_FILE" ] && [ -f "$TRANSCRIPT_FILE" ]; then
-            {
-              cat "$TRANSCRIPT_FILE"
-              echo ""
-              echo "ORDEN DEL USUARIO:"
-              echo "$USER_QUERY"
-            } > jarvis_query.txt
-          else
-            printf '%s\n' "$USER_QUERY" > jarvis_query.txt
-          fi
-
-      - name: Run Jarvis manually
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.consulta != '' }}
-        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
-          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
         run: |
-          QUERY="$(cat jarvis_query.txt)"
-          python jarvis.py "$QUERY"
+          echo "Secrets cargados correctamente."
 
-      - name: Run Jarvis Telegram Bot
-        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.consulta == '') }}
+      - name: 🤖 Arrancar Kurara OS — Modo Escucha Continua
         env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
-          AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
+          PYTHONUNBUFFERED: "1"
         run: |
-          python jarvis.py --telegram-bot
+          echo "=============================================="
+          echo "       KURARA OS — MARK 2"
+          echo "       MODO ESCUCHA CONTINUA ACTIVADO"
+          echo "=============================================="
+          echo "Iniciando jarvis.py..."
+          python jarvis.py
