@@ -46,6 +46,10 @@ GITHUB_WORKFLOW_FILE = os.getenv(
     "KURARA_WORKFLOW_FILE",
     "telegram_bot.yml",
 )
+GITHUB_CLIPS_WORKFLOW_FILE = os.getenv(
+    "KURARA_CLIPS_WORKFLOW_FILE",
+    "",
+)
 GITHUB_REF_NAME = os.getenv(
     "GITHUB_REF_NAME",
     "main",
@@ -1578,38 +1582,270 @@ def save_to_airtable(
 # SIMULACIÓN DE GITHUB PARA EDITOR DE VÍDEO
 # ============================================================
 
-def simulate_github_video_activation(
-    project_name
+def github_request(
+    method,
+    url,
+    payload=None,
 ):
-    project_name = str(
-        project_name
+    """Realiza una petición autenticada a GitHub usando únicamente urllib."""
+
+    token = os.getenv("GITHUB_TOKEN")
+
+    if not token:
+        raise RuntimeError(
+            "GITHUB_TOKEN no está disponible para ejecutar GitHub Actions."
+        )
+
+    body = None
+
+    if payload is not None:
+        body = json.dumps(
+            payload,
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "Kurara-OS-Mark-2",
+        },
+        method=method,
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=30,
+        ) as response:
+            raw = response.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+
+            return response.status, raw
+
+    except urllib.error.HTTPError as error:
+        try:
+            body_text = error.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+        except Exception:
+            body_text = str(error)
+
+        raise RuntimeError(
+            "GitHub API rechazó la operación: "
+            f"HTTP {error.code}: {body_text}"
+        ) from error
+
+    except urllib.error.URLError as error:
+        raise RuntimeError(
+            "No se pudo conectar con GitHub API: "
+            f"{error}"
+        ) from error
+
+
+def get_github_clips_workflow_file():
+    """
+    Obtiene el workflow del clúster de edición de clips.
+
+    Se permite fijarlo mediante KURARA_CLIPS_WORKFLOW_FILE. Si no
+    existe, se busca entre los workflows activos uno cuyo nombre o
+    archivo contenga twitch, tiktok o clip.
+    """
+
+    configured = str(
+        GITHUB_CLIPS_WORKFLOW_FILE or ""
     ).strip()
 
-    if not project_name:
-        project_name = "proyecto_de_video"
+    if configured:
+        return configured
 
-    print(
-        "[Kurara OS] Simulación de conexión "
-        "con la API de GitHub."
+    repository = GITHUB_REPOSITORY
+
+    if not repository:
+        raise RuntimeError(
+            "GITHUB_REPOSITORY no está disponible para localizar el workflow de clips."
+        )
+
+    url = (
+        f"{GITHUB_API_URL}/repos/"
+        f"{repository}/actions/workflows?per_page=100"
     )
 
-    print(
-        "[Kurara OS] Preparando workflow del proyecto: "
-        f"{project_name}"
+    status, raw = github_request(
+        "GET",
+        url,
     )
 
-    print(
-        "[Kurara OS] Simulación: dispatch del workflow "
-        "para despertar los repositorios de edición "
-        "de TikTok."
+    if status != 200:
+        raise RuntimeError(
+            "GitHub no devolvió la lista de workflows: "
+            f"HTTP {status}."
+        )
+
+    try:
+        data = json.loads(raw or "{}")
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            "GitHub devolvió una respuesta no válida al listar workflows."
+        ) from error
+
+    workflows = data.get(
+        "workflows",
+        [],
+    )
+
+    keywords = (
+        "tiktok",
+        "twitch",
+        "clip",
+    )
+
+    candidates = []
+
+    for workflow in workflows:
+        name = str(
+            workflow.get("name", "")
+        ).strip()
+        path = str(
+            workflow.get("path", "")
+        ).strip()
+        combined = f"{name} {path}".lower()
+
+        if any(
+            keyword in combined
+            for keyword in keywords
+        ):
+            candidates.append(
+                workflow
+            )
+
+    if not candidates:
+        raise RuntimeError(
+            "No se encontró ningún workflow de GitHub relacionado con Twitch, TikTok o clips. "
+            "Configura KURARA_CLIPS_WORKFLOW_FILE con el nombre exacto del archivo YAML."
+        )
+
+    preferred = sorted(
+        candidates,
+        key=lambda workflow: (
+            0
+            if "tiktok" in str(workflow.get("name", "")).lower()
+            else 1
+        ),
+    )[0]
+
+    workflow_path = str(
+        preferred.get("path", "")
+    ).strip()
+
+    if not workflow_path:
+        raise RuntimeError(
+            "El workflow de clips localizado por GitHub no tiene una ruta válida."
+        )
+
+    return workflow_path.rsplit(
+        "/",
+        1,
+    )[-1]
+
+
+def trigger_github_workflow(
+    workflow_file,
+    ref_name=None,
+):
+    """Lanza un workflow_dispatch real de GitHub Actions mediante urllib."""
+
+    repository = GITHUB_REPOSITORY
+
+    if not repository:
+        raise RuntimeError(
+            "GITHUB_REPOSITORY no está disponible para lanzar GitHub Actions."
+        )
+
+    workflow_file = str(
+        workflow_file or ""
+    ).strip()
+
+    if not workflow_file:
+        raise RuntimeError(
+            "No se ha definido el archivo del workflow de GitHub."
+        )
+
+    ref_name = str(
+        ref_name or GITHUB_REF_NAME or "main"
+    ).strip()
+
+    encoded_workflow = urllib.parse.quote(
+        workflow_file,
+        safe="",
+    )
+
+    url = (
+        f"{GITHUB_API_URL}/repos/"
+        f"{repository}/actions/workflows/"
+        f"{encoded_workflow}/dispatches"
+    )
+
+    status, _ = github_request(
+        "POST",
+        url,
+        payload={
+            "ref": ref_name,
+        },
+    )
+
+    if status not in (
+        201,
+        202,
+        204,
+    ):
+        raise RuntimeError(
+            "GitHub Actions devolvió un estado inesperado: "
+            f"HTTP {status}."
+        )
+
+    return True
+
+
+def activate_cluster_project(
+    project_id,
+):
+    """Activa el clúster seleccionado desde el menú de Telegram."""
+
+    project_id = str(
+        project_id
+    ).strip()
+
+    if project_id == "1":
+        workflow_file = get_github_workflow_file()
+        project_name = "Kurara OS Principal"
+
+    elif project_id == "2":
+        workflow_file = get_github_clips_workflow_file()
+        project_name = "Editor TikTok (Clips Stream)"
+
+    else:
+        raise ValueError(
+            "Proyecto de clúster no válido."
+        )
+
+    trigger_github_workflow(
+        workflow_file,
+        GITHUB_REF_NAME,
     )
 
     return (
-        "[Kurara OS] Acción confirmada.\n"
-        f"Proyecto: {project_name}\n"
-        "Simulación de API de GitHub preparada para "
-        "despertar los repositorios de edición de TikTok."
+        project_name,
+        workflow_file,
     )
+
 
 
 def extract_video_project_name(
@@ -1948,6 +2184,7 @@ def telegram_send_message(
     chat_id,
     text,
     parse_mode=None,
+    reply_markup=None,
 ):
     payload = {
         "chat_id": chat_id,
@@ -1957,8 +2194,72 @@ def telegram_send_message(
     if parse_mode:
         payload["parse_mode"] = parse_mode
 
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+
     return telegram_api_call(
         "sendMessage",
+        payload,
+    )
+
+
+# ============================================================
+# MENÚ DE CONTROL DE CLÚSTERES
+# ============================================================
+
+def mostrar_menu_proyectos(
+    chat_id,
+):
+    """Muestra el menú táctil de selección de clústeres en Telegram."""
+
+    reply_markup = {
+        "inline_keyboard": [
+            [
+                {
+                    "text": "🚀 1: Kurara OS Principal",
+                    "callback_data": "activa_1",
+                }
+            ],
+            [
+                {
+                    "text": "🎬 2: Editor TikTok (Clips Stream)",
+                    "callback_data": "activa_2",
+                }
+            ],
+            [
+                {
+                    "text": "❌ Cancelar Operación",
+                    "callback_data": "cancelar",
+                }
+            ],
+        ]
+    }
+
+    return telegram_send_message(
+        chat_id,
+        "🧩 *MENÚ DE CONTROL DE CLÚSTERES*\n\nSelecciona la infraestructura que quieres levantar:",
+        parse_mode="Markdown",
+        reply_markup=reply_markup,
+    )
+
+
+def telegram_answer_callback_query(
+    callback_query_id,
+    text="",
+    show_alert=False,
+):
+    payload = {
+        "callback_query_id": callback_query_id,
+    }
+
+    if text:
+        payload["text"] = str(text)[:200]
+
+    if show_alert:
+        payload["show_alert"] = True
+
+    return telegram_api_call(
+        "answerCallbackQuery",
         payload,
     )
 
@@ -1996,6 +2297,10 @@ def telegram_help_message():
         "Muestra esta ayuda.\n\n"
         "*/ayuda*\n"
         "Alias de `/help`.\n\n"
+        "*/proyectos*\n"
+        "Abre el menú táctil de control de clústeres.\n\n"
+        "*/activa 1* o */activa 2*\n"
+        "Levanta el clúster correspondiente mediante GitHub Actions.\n\n"
         "*/ejecutar [nombre_proyecto]*\n"
         "Intercepta el nombre del proyecto y prepara "
         "la ejecución remota mediante la integración "
@@ -2084,6 +2389,81 @@ def handle_telegram_command(
 
         return True
 
+    if command == "/proyectos":
+        send_telemetry_to_panel(
+            agente="Orquestador",
+            consulta="/proyectos",
+            tokens_ahorrados=0,
+            estado="menu_proyectos",
+        )
+
+        mostrar_menu_proyectos(
+            chat_id
+        )
+
+        return True
+
+    if command == "/activa":
+        if len(arguments) != 1 or arguments[0] not in ("1", "2"):
+            telegram_send_message(
+                chat_id,
+                "⚠️ *Uso correcto:* `/activa 1` o `/activa 2`",
+                parse_mode="Markdown",
+            )
+
+            return True
+
+        project_id = arguments[0]
+
+        send_telemetry_to_panel(
+            agente="Orquestador",
+            consulta=f"/activa {project_id}",
+            tokens_ahorrados=0,
+            estado="solicitando_activacion",
+        )
+
+        try:
+            project_name, workflow_file = activate_cluster_project(
+                project_id
+            )
+
+            send_telemetry_to_panel(
+                agente="Orquestador",
+                consulta=f"/activa {project_id}",
+                tokens_ahorrados=0,
+                estado="completado",
+            )
+
+            telegram_send_message(
+                chat_id,
+                (
+                    "🚀 *Infraestructura levantada correctamente.*\n\n"
+                    f"*Clúster:* {project_name}\n"
+                    f"*Workflow:* `{workflow_file}`\n\n"
+                    "GitHub Actions ha recibido la orden de ejecución."
+                ),
+                parse_mode="Markdown",
+            )
+
+        except Exception as error:
+            send_telemetry_to_panel(
+                agente="Orquestador",
+                consulta=f"/activa {project_id}",
+                tokens_ahorrados=0,
+                estado="error",
+            )
+
+            telegram_send_message(
+                chat_id,
+                (
+                    "❌ *No se pudo levantar la infraestructura.*\n\n"
+                    f"`{str(error)[:3000]}`"
+                ),
+                parse_mode="Markdown",
+            )
+
+        return True
+
     if command == "/ejecutar":
         if not arguments:
             telegram_send_message(
@@ -2132,6 +2512,167 @@ def handle_telegram_command(
     )
 
     return True
+
+
+# ============================================================
+# TELEGRAM CALLBACK QUERIES
+# ============================================================
+
+def process_telegram_callback_query(
+    callback_query,
+):
+    if not isinstance(
+        callback_query,
+        dict,
+    ):
+        return
+
+    callback_id = callback_query.get(
+        "id",
+        "",
+    )
+
+    data = str(
+        callback_query.get(
+            "data",
+            "",
+        )
+    ).strip()
+
+    message = callback_query.get(
+        "message",
+        {},
+    )
+
+    chat = message.get(
+        "chat",
+        {},
+    )
+
+    chat_id = chat.get(
+        "id"
+    )
+
+    if chat_id is None:
+        return
+
+    if str(chat_id) != str(
+        TELEGRAM_CHAT_ID
+    ):
+        print(
+            "[Kurara OS] Callback rechazado: "
+            "chat_id no autorizado:",
+            chat_id,
+        )
+
+        if callback_id:
+            try:
+                telegram_answer_callback_query(
+                    callback_id,
+                    "Operación no autorizada.",
+                    True,
+                )
+            except Exception:
+                pass
+
+        return
+
+    if callback_id:
+        try:
+            telegram_answer_callback_query(
+                callback_id,
+                "Procesando…",
+            )
+        except Exception as error:
+            print(
+                "[Kurara OS] No se pudo confirmar el callback:",
+                error,
+            )
+
+    if data == "cancelar":
+        send_telemetry_to_panel(
+            agente="Orquestador",
+            consulta="cancelar",
+            tokens_ahorrados=0,
+            estado="cancelado",
+        )
+
+        telegram_send_message(
+            chat_id,
+            "❌ Operación cancelada. No se ha levantado ningún clúster.",
+        )
+
+        return
+
+    if data in (
+        "activa_1",
+        "activa_2",
+    ):
+        project_id = data.rsplit(
+            "_",
+            1,
+        )[-1]
+
+        send_telemetry_to_panel(
+            agente="Orquestador",
+            consulta=f"/activa {project_id}",
+            tokens_ahorrados=0,
+            estado="solicitando_activacion",
+        )
+
+        try:
+            project_name, workflow_file = activate_cluster_project(
+                project_id
+            )
+
+            send_telemetry_to_panel(
+                agente="Orquestador",
+                consulta=f"/activa {project_id}",
+                tokens_ahorrados=0,
+                estado="completado",
+            )
+
+            telegram_send_message(
+                chat_id,
+                (
+                    "🚀 *Infraestructura levantada correctamente.*\\n\\n"
+                    f"*Clúster:* {project_name}\\n"
+                    f"*Workflow:* `{workflow_file}`\\n\\n"
+                    "GitHub Actions ha recibido la orden de ejecución."
+                ),
+                parse_mode="Markdown",
+            )
+
+        except Exception as error:
+            send_telemetry_to_panel(
+                agente="Orquestador",
+                consulta=f"/activa {project_id}",
+                tokens_ahorrados=0,
+                estado="error",
+            )
+
+            telegram_send_message(
+                chat_id,
+                (
+                    "❌ *No se pudo levantar la infraestructura.*\\n\\n"
+                    f"`{str(error)[:3000]}`"
+                ),
+                parse_mode="Markdown",
+            )
+
+        return
+
+    send_telemetry_to_panel(
+        agente="Orquestador",
+        consulta=data or "callback_desconocido",
+        tokens_ahorrados=0,
+        estado="callback_no_reconocido",
+    )
+
+    telegram_send_message(
+        chat_id,
+        "⚠️ La operación solicitada ya no es válida.",
+    )
 
 
 # ============================================================
@@ -2185,11 +2726,12 @@ def process_telegram_message(
     # Toda entrada recibida por Telegram queda registrada en n8n
     # mediante una petición GET limpia, incluyendo comandos.
     send_telemetry_to_panel(
-        "telegram_command" if text.startswith("/") else "telegram_message",
-        text,
-        chat_id,
-        "Telegram",
-        "received",
+        agente="Orquestador" if text.startswith("/") else "Telegram",
+        consulta=text,
+        tokens_ahorrados=0,
+        estado="received",
+        chat_id=chat_id,
+        provider="Telegram",
     )
 
     if text.startswith("/"):
@@ -2436,6 +2978,7 @@ def run_telegram_bot(
             "timeout": TELEGRAM_POLL_TIMEOUT,
             "allowed_updates": [
                 "message",
+                "callback_query",
             ],
         }
 
@@ -2484,6 +3027,15 @@ def run_telegram_bot(
                 if message:
                     process_telegram_message(
                         message
+                    )
+
+                callback_query = update.get(
+                    "callback_query"
+                )
+
+                if callback_query:
+                    process_telegram_callback_query(
+                        callback_query
                     )
 
             # IMPORTANTE: la comprobación se realiza DESPUÉS de
