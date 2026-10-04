@@ -218,57 +218,60 @@ def estimate_tokens_saved(
 # ============================================================
 
 def send_telemetry_to_panel(
-    agente,
-    consulta,
-    tokens_ahorrados,
-    estado,
+    event_type,
+    message_text="",
+    chat_id=None,
+    provider="",
+    status="",
 ):
-    """
-    Envía telemetría opcional al panel visual mediante n8n usando GET.
-
-    La información se envía como parámetros de consulta en la URL.
-    No utiliza POST, JSON en el cuerpo, httpx ni httpcore.
-    Si n8n no está configurado o falla, Kurara continúa funcionando.
-    """
+    """Envía telemetría a n8n mediante GET y parámetros URL."""
 
     if not N8N_WEBHOOK_URL:
-        return
+        return False
+
+    base_url = N8N_WEBHOOK_URL.rstrip("/")
+    if not base_url.endswith("/webhook/kurara_telemetria"):
+        base_url += "/webhook/kurara_telemetria"
+
+    params = {
+        "event": str(event_type),
+        "message": str(message_text)[:2000],
+        "chat_id": str(chat_id or ""),
+        "provider": str(provider or ""),
+        "status": str(status or ""),
+        "timestamp": str(int(time.time())),
+    }
+
+    url = f"{base_url}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "Kurara-OS-Mark-2",
+        },
+        method="GET",
+    )
 
     try:
-        params = {
-            "agente": str(agente),
-            "consulta": str(consulta),
-            "tokens_ahorrados": str(
-                int(max(0, tokens_ahorrados))
-            ),
-            "estado": str(estado),
-        }
-
-        separator = "&" if "?" in N8N_WEBHOOK_URL else "?"
-
-        url = (
-            N8N_WEBHOOK_URL
-            + separator
-            + urllib.parse.urlencode(params)
-        )
-
-        request = urllib.request.Request(
-            url,
-            headers={
-                "Accept": "application/json",
-                "User-Agent": "Kurara-OS-Mark-2",
-            },
-            method="GET",
-        )
-
         with urllib.request.urlopen(
             request,
-            timeout=5,
+            timeout=15,
         ) as response:
-            response.read()
+            return 200 <= response.status < 300
 
-    except Exception:
-        pass
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+        print(
+            "[Kurara OS] Telemetría n8n no disponible:",
+            error,
+        )
+        return False
+
+    except Exception as error:
+        print(
+            "[Kurara OS] Error enviando telemetría n8n:",
+            error,
+        )
+        return False
 
 
 # ============================================================
@@ -1126,7 +1129,8 @@ def query_requires_technical_agent(
         "kurara.py",
         "telegram",
         "airtable",
-                "gemini",
+        "openrouter",
+        "gemini",
         "deploy",
         "repositorio",
         "repository",
@@ -1485,19 +1489,19 @@ def ask_jarvis(
 
     try:
         return (
-            ask_openai(
+            ask_openrouter(
                 prompt,
                 system_prompt=system_prompt,
             ),
             "OpenAI",
         )
 
-    except Exception as openai_error:
+    except Exception as openrouter_error:
         raise RuntimeError(
             "Fallaron ambos proveedores.\n\n"
             f"Gemini: {gemini_error}\n"
-            f"OpenAI: {openai_error}"
-        ) from openai_error
+            f"OpenAI: {openrouter_error}"
+        ) from openrouter_error
 
 
 # ============================================================
@@ -1931,7 +1935,7 @@ def telegram_help_message():
         "• Agente Consultor de Inversiones\n"
         "• Agente Arquitecto de Sistemas\n"
         "• Gemini como proveedor principal\n"
-        "• OpenRouter como fallback\n"
+        "• OpenAI como fallback\n"
         "• Router automático entre proveedores\n"
         "• Memoria persistente mediante Airtable\n"
         "• Memoria de conocimiento fijado\n"
@@ -2130,6 +2134,16 @@ def process_telegram_message(
     text = str(
         text
     ).strip()
+
+    # Toda entrada recibida por Telegram queda registrada en n8n
+    # mediante una petición GET limpia, incluyendo comandos.
+    send_telemetry_to_panel(
+        "telegram_command" if text.startswith("/") else "telegram_message",
+        text,
+        chat_id,
+        "Telegram",
+        "received",
+    )
 
     if text.startswith("/"):
         handle_telegram_command(
@@ -2462,35 +2476,15 @@ def main():
     # empieza exactamente cuando arranca main().
     start_timestamp = time.time()
 
-    if len(sys.argv) > 1:
-        consulta = " ".join(
-            sys.argv[1:]
-        ).strip()
-
-        if not consulta:
-            raise RuntimeError(
-                "La consulta recibida está vacía."
-            )
-
-        response = process_jarvis_query(
-            consulta
+    # Kurara OS funciona como servicio persistente: no necesita
+    # argumentos de consola y arranca directamente el polling.
+    if not TELEGRAM_BOT_TOKEN:
+        raise RuntimeError(
+            "Falta TELEGRAM_BOT_TOKEN. Kurara OS no puede iniciar Telegram."
         )
 
-        print(response)
-
-        return
-
-    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
-        run_telegram_bot(
-            start_timestamp
-        )
-
-        return
-
-    print(
-        "Kurara OS necesita una consulta.\n"
-        "Uso:\n"
-        'python jarvis.py "Tu consulta aquí"'
+    run_telegram_bot(
+        start_timestamp
     )
 
 
