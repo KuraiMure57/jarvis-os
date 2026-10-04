@@ -217,32 +217,80 @@ def estimate_tokens_saved(
 # TELEMETRÍA N8N
 # ============================================================
 
-def send_telemetry_to_panel(
-    event_type,
-    message_text="",
-    chat_id=None,
-    provider="",
-    status="",
+def enviar_telemetria_n8n(
+    agente="",
+    consulta="",
+    tokens_ahorrados=0,
+    estado="",
+    *args,
+    **kwargs,
 ):
-    """Envía telemetría a n8n mediante GET y parámetros URL."""
+    """
+    Envía telemetría a n8n mediante GET.
 
-    if not N8N_WEBHOOK_URL:
-        return False
+    La antena pública está fijada a:
+    https://ngrok-free.dev/webhook/kurara_telemetria
 
-    base_url = N8N_WEBHOOK_URL.rstrip("/")
-    if not base_url.endswith("/webhook/kurara_telemetria"):
-        base_url += "/webhook/kurara_telemetria"
+    Nunca se consulta la raíz de ngrok.
+    No depende de N8N_WEBHOOK_URL.
+    """
+
+    # Compatibilidad con el formato posicional antiguo:
+    # (event_type, message_text, chat_id, provider, status)
+    legacy_chat_id = kwargs.pop("chat_id", None)
+    legacy_provider = kwargs.pop("provider", "")
+    legacy_event = kwargs.pop("event_type", None)
+    legacy_message = kwargs.pop("message_text", None)
+    legacy_status = kwargs.pop("status", None)
+
+    if legacy_event is not None:
+        agente = legacy_event
+
+    if legacy_message is not None:
+        consulta = legacy_message
+
+    if legacy_status is not None:
+        estado = legacy_status
+
+    if args:
+        # En la llamada antigua de Telegram, el quinto argumento era status.
+        legacy_status_from_args = args[0]
+        estado = legacy_status_from_args
+
+    # En llamadas antiguas, el tercer argumento era chat_id y el cuarto
+    # provider. En las llamadas nuevas, tokens_ahorrados es explícito.
+    if legacy_chat_id is not None:
+        chat_id = legacy_chat_id
+    else:
+        chat_id = ""
+
+    if legacy_provider:
+        provider = legacy_provider
+    else:
+        provider = ""
+
+    base_url = "https://ngrok-free.dev"
+    webhook_path = "/webhook/kurara_telemetria"
+    webhook_url = base_url + webhook_path
 
     params = {
-        "event": str(event_type),
-        "message": str(message_text)[:2000],
-        "chat_id": str(chat_id or ""),
-        "provider": str(provider or ""),
-        "status": str(status or ""),
+        "agente": str(agente or ""),
+        "consulta": str(consulta or "")[:2000],
+        "tokens_ahorrados": str(tokens_ahorrados),
+        "estado": str(estado or ""),
         "timestamp": str(int(time.time())),
     }
 
-    url = f"{base_url}?{urllib.parse.urlencode(params)}"
+    # Compatibilidad adicional para que n8n pueda recibir contexto de
+    # llamadas antiguas sin alterar el formato nuevo obligatorio.
+    if chat_id not in (None, ""):
+        params["chat_id"] = str(chat_id)
+
+    if provider:
+        params["provider"] = str(provider)
+
+    url = f"{webhook_url}?{urllib.parse.urlencode(params)}"
+
     request = urllib.request.Request(
         url,
         headers={
@@ -259,7 +307,11 @@ def send_telemetry_to_panel(
         ) as response:
             return 200 <= response.status < 300
 
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+    except (
+        urllib.error.HTTPError,
+        urllib.error.URLError,
+        TimeoutError,
+    ) as error:
         print(
             "[Kurara OS] Telemetría n8n no disponible:",
             error,
@@ -272,6 +324,47 @@ def send_telemetry_to_panel(
             error,
         )
         return False
+
+
+def send_telemetry_to_panel(
+    agente="",
+    consulta="",
+    tokens_ahorrados=0,
+    estado="",
+    *args,
+    **kwargs,
+):
+    """
+    Alias de compatibilidad para el código existente.
+
+    Mantiene la firma nueva y delega en enviar_telemetria_n8n().
+    """
+
+    # Detectar llamadas antiguas posicionales:
+    # send_telemetry_to_panel(event, message, chat_id, provider, status)
+    if args or kwargs.get("event_type") is not None:
+        event_type = agente
+        message_text = consulta
+        chat_id = tokens_ahorrados
+        provider = estado
+        status = args[0] if args else kwargs.get("status", "")
+
+        return enviar_telemetria_n8n(
+            agente=event_type,
+            consulta=message_text,
+            tokens_ahorrados=0,
+            estado=status,
+            chat_id=chat_id,
+            provider=provider,
+        )
+
+    return enviar_telemetria_n8n(
+        agente=agente,
+        consulta=consulta,
+        tokens_ahorrados=tokens_ahorrados,
+        estado=estado,
+        **kwargs,
+    )
 
 
 # ============================================================
@@ -1489,7 +1582,7 @@ def ask_jarvis(
 
     try:
         return (
-            ask_openrouter(
+            ask_openai(
                 prompt,
                 system_prompt=system_prompt,
             ),
