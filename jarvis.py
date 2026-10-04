@@ -18,7 +18,7 @@ from openai import OpenAI
 # ============================================================
 
 GEMINI_MODEL = "gemini-3.8-flash"
-OPENROUTER_MODEL = "openrouter/free"
+OPENAI_MODEL = "gpt-5-mini"
 
 MAX_TOKENS = 4096
 
@@ -75,7 +75,7 @@ ARCHITECT_PROVIDER = "Kurara (Architect)"
 load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
@@ -107,8 +107,8 @@ def validate_environment(require_telegram=False):
     if not GEMINI_API_KEY:
         missing.append("GEMINI_API_KEY")
 
-    if not OPENROUTER_API_KEY:
-        missing.append("OPENROUTER_API_KEY")
+    if not OPENAI_API_KEY:
+        missing.append("OPENAI_API_KEY")
 
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
         missing.append(
@@ -224,50 +224,48 @@ def send_telemetry_to_panel(
     estado,
 ):
     """
-    Envía telemetría opcional al panel visual mediante n8n.
+    Envía telemetría opcional al panel visual mediante n8n usando GET.
 
-    Esta función es deliberadamente no bloqueante para la
-    arquitectura principal: si N8N_WEBHOOK_URL no existe,
-    está vacío o la petición falla, el error se ignora
-    silenciosamente y Kurara continúa funcionando.
+    La información se envía como parámetros de consulta en la URL.
+    No utiliza POST, JSON en el cuerpo, httpx ni httpcore.
+    Si n8n no está configurado o falla, Kurara continúa funcionando.
     """
 
     if not N8N_WEBHOOK_URL:
         return
 
     try:
-        payload = {
+        params = {
             "agente": str(agente),
             "consulta": str(consulta),
-            "tokens_ahorrados": int(
-                max(
-                    0,
-                    tokens_ahorrados,
-                )
+            "tokens_ahorrados": str(
+                int(max(0, tokens_ahorrados))
             ),
             "estado": str(estado),
         }
 
-        body = json.dumps(
-            payload,
-            ensure_ascii=False,
-        ).encode("utf-8")
+        separator = "&" if "?" in N8N_WEBHOOK_URL else "?"
+
+        url = (
+            N8N_WEBHOOK_URL
+            + separator
+            + urllib.parse.urlencode(params)
+        )
 
         request = urllib.request.Request(
-            N8N_WEBHOOK_URL,
-            data=body,
+            url,
             headers={
-                "Content-Type": "application/json",
                 "Accept": "application/json",
+                "User-Agent": "Kurara-OS-Mark-2",
             },
-            method="POST",
+            method="GET",
         )
 
         with urllib.request.urlopen(
             request,
             timeout=5,
-        ):
-            pass
+        ) as response:
+            response.read()
 
     except Exception:
         pass
@@ -1128,8 +1126,7 @@ def query_requires_technical_agent(
         "kurara.py",
         "telegram",
         "airtable",
-        "openrouter",
-        "gemini",
+                "gemini",
         "deploy",
         "repositorio",
         "repository",
@@ -1415,16 +1412,15 @@ def ask_gemini(
 
 
 # ============================================================
-# OPENROUTER
+# OPENAI
 # ============================================================
 
-def ask_openrouter(
+def ask_openai(
     prompt,
     system_prompt=None,
 ):
     client = OpenAI(
-        api_key=OPENROUTER_API_KEY,
-        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENAI_API_KEY,
     )
 
     messages = []
@@ -1445,7 +1441,7 @@ def ask_openrouter(
     )
 
     response = client.chat.completions.create(
-        model=OPENROUTER_MODEL,
+        model=OPENAI_MODEL,
         messages=messages,
         max_tokens=MAX_TOKENS,
     )
@@ -1454,7 +1450,7 @@ def ask_openrouter(
 
     if not content:
         raise RuntimeError(
-            "OpenRouter no devolvió contenido."
+            "OpenAI no devolvió contenido."
         )
 
     return content.strip()
@@ -1484,24 +1480,24 @@ def ask_jarvis(
 
         print(
             "[Kurara OS] Gemini falló. "
-            "Activando fallback OpenRouter."
+            "Activando fallback OpenAI."
         )
 
     try:
         return (
-            ask_openrouter(
+            ask_openai(
                 prompt,
                 system_prompt=system_prompt,
             ),
-            "OpenRouter",
+            "OpenAI",
         )
 
-    except Exception as openrouter_error:
+    except Exception as openai_error:
         raise RuntimeError(
             "Fallaron ambos proveedores.\n\n"
             f"Gemini: {gemini_error}\n"
-            f"OpenRouter: {openrouter_error}"
-        ) from openrouter_error
+            f"OpenAI: {openai_error}"
+        ) from openai_error
 
 
 # ============================================================
