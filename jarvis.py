@@ -2946,13 +2946,30 @@ def perform_automatic_handoff(
         "🔄 [Kurara (Systems)] Iniciando relevo automático del núcleo orquestador en la nube tras 6 horas de guardia...",
     )
 
-    trigger_github_handoff()
+    try:
+        trigger_github_handoff()
+    except Exception as error:
+        # No reintentar el relevo desde el bucle de polling: un fallo
+        # de GitHub termina esta instancia para evitar una tormenta de peticiones.
+        print(
+            "[Kurara OS] Falló el autorelevo de GitHub Actions. "
+            "La instancia se cerrará para evitar reintentos en bucle:",
+            error,
+        )
+        try:
+            telegram_send_message(
+                chat_id,
+                "⚠️ No se pudo iniciar el relevo de Kurara OS. La instancia actual se cerrará para evitar reintentos repetidos. Revisa GITHUB_TOKEN, GITHUB_REPOSITORY y el workflow.",
+            )
+        except Exception as notify_error:
+            print("[Kurara OS] No se pudo notificar el fallo:", notify_error)
+        sys.exit(1)
 
     print(
         "[Kurara OS] Nuevo workflow de GitHub Actions "
         "disparado correctamente. Cerrando instancia actual."
     )
-
+    # Salida inmediata tras el dispatch: jamás volver al polling.
     sys.exit(0)
 
 
@@ -2971,6 +2988,8 @@ def run_telegram_bot(
         "[Kurara OS] Bot de Telegram iniciado."
     )
 
+    # Telegram confirma/acknowledge las actualizaciones cuando recibe
+    # un getUpdates con offset mayor que el update_id procesado.
     offset = None
 
     while True:
@@ -2991,79 +3010,66 @@ def run_telegram_bot(
                 payload,
             )
 
-            if not result.get(
-                "ok",
-                False,
-            ):
+            if not result.get("ok", False):
                 print(
-                    "[Kurara OS] Telegram devolvió "
-                    "una respuesta no válida."
+                    "[Kurara OS] Telegram devolvió una respuesta no válida."
                 )
-
                 time.sleep(3)
-
                 continue
 
-            updates = result.get(
-                "result",
-                [],
-            )
+            updates = result.get("result", [])
 
             for update in updates:
-                offset = (
-                    int(
-                        update.get(
-                            "update_id",
-                            0,
-                        )
+                update_id = update.get("update_id")
+                if update_id is None:
+                    print("[Kurara OS] Actualización sin update_id; se omite.")
+                    continue
+
+                try:
+                    message = update.get("message")
+                    callback_query = update.get("callback_query")
+
+                    if message:
+                        process_telegram_message(message)
+                    elif callback_query:
+                        process_telegram_callback_query(callback_query)
+                except SystemExit:
+                    # /exit o el relevo deben terminar inmediatamente.
+                    raise
+                except Exception as update_error:
+                    # No dejar que un mensaje defectuoso provoque que el
+                    # mismo update se vuelva a procesar indefinidamente.
+                    print(
+                        f"[Kurara OS] Error procesando update_id={update_id}:",
+                        update_error,
                     )
-                    + 1
-                )
+                finally:
+                    # Avanza tras intentar procesar cada actualización.
+                    # El offset se enviará en la siguiente llamada getUpdates.
+                    offset = int(update_id) + 1
 
-                message = update.get(
-                    "message"
-                )
+            # Comprueba el relevo después de procesar la tanda completa.
+            # perform_automatic_handoff siempre termina el proceso.
+            if should_trigger_handoff(start_timestamp):
+                perform_automatic_handoff(TELEGRAM_CHAT_ID)
 
-                if message:
-                    process_telegram_message(
-                        message
-                    )
-
-                callback_query = update.get(
-                    "callback_query"
-                )
-
-                if callback_query:
-                    process_telegram_callback_query(
-                        callback_query
-                    )
-
-            # IMPORTANTE: la comprobación se realiza DESPUÉS de
-            # procesar todas las actualizaciones recibidas. Si el
-            # usuario ha enviado /exit antes del relevo, ese comando
-            # ejecutará sys.exit(0) y jamás llegará a este punto.
-            if should_trigger_handoff(
-                start_timestamp
-            ):
-                perform_automatic_handoff(
-                    TELEGRAM_CHAT_ID
-                )
+            # Pausa breve de seguridad entre sondeos; getUpdates ya usa
+            # long polling para evitar peticiones innecesarias.
+            time.sleep(2)
 
         except KeyboardInterrupt:
-            print(
-                "[Kurara OS] Bot detenido."
-            )
-
+            print("[Kurara OS] Bot detenido.")
             break
+
+        except SystemExit:
+            raise
 
         except Exception as error:
             print(
-                "[Kurara OS] Error en polling "
-                "de Telegram:",
+                "[Kurara OS] Error en polling de Telegram:",
                 error,
             )
-
-            time.sleep(5)
+            time.sleep(3)
 
 
 # ============================================================
