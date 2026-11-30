@@ -33,6 +33,8 @@ jobs:
           AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
           AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
           N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
+          KURARA_BRIDGE_URL: ${{ secrets.KURARA_BRIDGE_URL }}
+          BRIDGE_SECRET: ${{ secrets.BRIDGE_SECRET }}
           PYTHONUNBUFFERED: "1"
         run: |
           echo "=============================================="
