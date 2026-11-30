@@ -13,6 +13,8 @@ jobs:
       AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
       AIRTABLE_PERSONAL_ACCESS_TOKEN: ${{ secrets.AIRTABLE_PERSONAL_ACCESS_TOKEN }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      KURARA_BRIDGE_URL: ${{ secrets.KURARA_BRIDGE_URL }}
+      BRIDGE_SECRET: ${{ secrets.BRIDGE_SECRET }}
 
     steps:
       - name: Descargar repositorio
@@ -26,7 +28,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install google-genai openai python-dotenv
+          pip install google-genai openai python-dotenv requests
 
       - name: Iniciar Kurara OS en Modo Escucha Continua
         run: python jarvis.py
