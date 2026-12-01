@@ -3,6 +3,7 @@ import os
 import re
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1872,12 +1873,35 @@ def telegram_api_call(
         ) as response:
             raw = response.read().decode(
                 "utf-8"
-            )
+            ).strip()
 
             if not raw:
-                return {}
+                raise RuntimeError(
+                    f"Telegram devolvió una respuesta vacía "
+                    f"al ejecutar {method}."
+                )
 
-            return json.loads(raw)
+            try:
+                result = json.loads(raw)
+            except json.JSONDecodeError as error:
+                raise RuntimeError(
+                    f"Telegram devolvió una respuesta que no es JSON "
+                    f"al ejecutar {method}: {raw[:1000]!r}"
+                ) from error
+
+            if not isinstance(result, dict):
+                raise RuntimeError(
+                    f"Telegram devolvió un JSON inesperado "
+                    f"al ejecutar {method}: {str(result)[:1000]}"
+                )
+
+            if result.get("ok") is False:
+                raise RuntimeError(
+                    f"Telegram rechazó {method}: "
+                    f"{result.get('description', result)}"
+                )
+
+            return result
 
     except urllib.error.HTTPError as error:
         try:
@@ -1924,24 +1948,28 @@ def telegram_send_message(
 
 
 def call_kurara_bridge(accion):
-    """Envía una acción al Cloudflare Worker y devuelve su JSON."""
+    """Envía una acción al Cloudflare Worker y valida su respuesta JSON."""
 
-    bridge_url = KURARA_BRIDGE_URL or os.getenv("KURARA_BRIDGE_URL")
-    bridge_secret = BRIDGE_SECRET or os.getenv("BRIDGE_SECRET")
+    bridge_url = (
+        KURARA_BRIDGE_URL or os.getenv("KURARA_BRIDGE_URL") or ""
+    ).strip()
+    bridge_secret = (
+        BRIDGE_SECRET or os.getenv("BRIDGE_SECRET") or ""
+    ).strip()
 
     if not bridge_url:
         raise RuntimeError(
-            "Falta KURARA_BRIDGE_URL en las variables de entorno."
+            "Falta KURARA_BRIDGE_URL o está vacía. "
+            "Comprueba el secreto/variable del entorno."
         )
 
     if not bridge_secret:
         raise RuntimeError(
-            "Falta BRIDGE_SECRET en las variables de entorno."
+            "Falta BRIDGE_SECRET o está vacío. "
+            "Comprueba el secreto/variable del entorno."
         )
 
-    payload = {
-        "accion": str(accion),
-    }
+    payload = {"accion": str(accion)}
     body = json.dumps(
         payload,
         ensure_ascii=False,
@@ -1960,21 +1988,40 @@ def call_kurara_bridge(accion):
     )
 
     try:
-        with urllib.request.urlopen(
-            request,
-            timeout=90,
-        ) as response:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            status_code = getattr(response, "status", None)
             raw = response.read().decode(
                 "utf-8",
                 errors="replace",
-            )
+            ).strip()
+
             if not raw:
-                return {}
-            result = json.loads(raw)
+                raise RuntimeError(
+                    "Cloudflare Worker respondió con el cuerpo vacío "
+                    f"(HTTP {status_code}). La petición obtuvo respuesta "
+                    "HTTP, pero no devolvió JSON."
+                )
+
+            try:
+                result = json.loads(raw)
+            except json.JSONDecodeError as error:
+                content_type = response.headers.get(
+                    "Content-Type",
+                    "desconocido",
+                )
+                preview = raw[:1000]
+                raise RuntimeError(
+                    "Cloudflare Worker no devolvió JSON válido. "
+                    f"HTTP {status_code}; Content-Type: {content_type}; "
+                    f"respuesta: {preview!r}"
+                ) from error
+
             if not isinstance(result, dict):
                 raise RuntimeError(
-                    "Cloudflare Worker devolvió una respuesta JSON no válida."
+                    "Cloudflare Worker devolvió JSON, pero no es un objeto "
+                    f"(HTTP {status_code}): {str(result)[:1000]}"
                 )
+
             return result
 
     except urllib.error.HTTPError as error:
@@ -2041,14 +2088,14 @@ def telegram_answer_callback_query(callback_query_id, text=None):
 
 
 def execute_bridge_action(chat_id, accion, action_label):
-    """Ejecuta una acción remota y devuelve el mensaje del Worker."""
-
-    telegram_send_message(
-        chat_id,
-        f"⏳ Kurara está procesando: {action_label}...",
-    )
+    """Ejecuta una acción del Worker y envía diagnóstico si falla."""
 
     try:
+        telegram_send_message(
+            chat_id,
+            f"⏳ Kurara está procesando: {action_label}...",
+        )
+
         result = call_kurara_bridge(accion)
         message = result.get("mensaje")
 
@@ -2066,31 +2113,62 @@ def execute_bridge_action(chat_id, accion, action_label):
             str(message),
         )
 
-        send_telemetry_to_panel(
-            "bridge_action",
-            accion,
-            chat_id,
-            "Cloudflare Worker",
-            "completed",
-        )
+        try:
+            send_telemetry_to_panel(
+                "bridge_action",
+                accion,
+                chat_id,
+                "Cloudflare Worker",
+                "completed",
+            )
+        except Exception as telemetry_error:
+            print(
+                "[Kurara OS] Error enviando telemetría de bridge:",
+                telemetry_error,
+            )
 
     except Exception as error:
+        traceback_text = traceback.format_exc()[-1000:]
+
+        print(
+            "[Kurara OS] Error ejecutando acción del bridge:",
+            traceback_text,
+            file=sys.stderr,
+        )
+
         error_text = (
-            "⚠️ *No se pudo completar la acción.*\n\n"
-            f"`{str(error)[:2500]}`"
+            "⚠️ No se pudo completar la acción.\n\n"
+            f"Error: {str(error)[:700]}\n\n"
+            "Diagnóstico (últimos 1000 caracteres):\n"
+            f"{traceback_text}"
         )
-        telegram_send_message(
-            chat_id,
-            error_text,
-            parse_mode="Markdown",
-        )
-        send_telemetry_to_panel(
-            "bridge_action",
-            accion,
-            chat_id,
-            "Cloudflare Worker",
-            "error",
-        )
+
+        try:
+            telegram_send_message(
+                chat_id,
+                error_text,
+            )
+        except Exception as telegram_error:
+            print(
+                "[Kurara OS] No se pudo enviar el traceback por Telegram:",
+                telegram_error,
+                file=sys.stderr,
+            )
+
+        try:
+            send_telemetry_to_panel(
+                "bridge_action",
+                accion,
+                chat_id,
+                "Cloudflare Worker",
+                "error",
+            )
+        except Exception as telemetry_error:
+            print(
+                "[Kurara OS] Error enviando telemetría del fallo:",
+                telemetry_error,
+                file=sys.stderr,
+            )
 
 
 def process_telegram_callback(callback_query):
