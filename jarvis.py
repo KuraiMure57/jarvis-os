@@ -1930,9 +1930,13 @@ def telegram_send_message(
     parse_mode=None,
     reply_markup=None,
 ):
+    # Límite preventivo: Telegram admite hasta 4096 caracteres.
+    # Dejamos un margen y nunca enviamos más de 3900.
+    text = str(text or "")[:3900]
+
     payload = {
         "chat_id": chat_id,
-        "text": str(text),
+        "text": text,
     }
 
     if parse_mode:
