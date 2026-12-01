@@ -35,9 +35,9 @@ TELEGRAM_API_URL = "https://api.telegram.org/bot"
 # AUTORELEVO ETERNO POR CÓDIGO
 # ============================================================
 
-# 5 h 50 min. El nuevo workflow tendrá tiempo para arrancar
+# 5 h 15 min. El nuevo workflow tendrá tiempo para arrancar
 # antes de que el runner antiguo alcance su límite operativo.
-AUTO_HANDOFF_SECONDS = 21000
+AUTO_HANDOFF_SECONDS = 18900
 
 GITHUB_API_URL = "https://api.github.com"
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
@@ -354,7 +354,7 @@ def airtable_request(
         try:
             error_body = error.read().decode(
                 "utf-8",
-                errors="replace",
+                errors="replace"
             )
         except Exception:
             error_body = str(error)
@@ -2142,7 +2142,6 @@ def process_telegram_callback(callback_query):
         )
 
 
-
 # ============================================================
 # TELEGRAM COMMANDS
 # ============================================================
@@ -2649,24 +2648,34 @@ def perform_automatic_handoff(
     chat_id,
 ):
     """
-    Ejecuta el relevo solo después de procesar todas las
-    actualizaciones pendientes, garantizando que /exit tenga
-    prioridad sobre la autoreactivación.
+    Ejecuta el relevo automático y termina siempre la instancia
+    actual, incluso si GitHub no acepta el nuevo dispatch.
+
+    No envía notificaciones de Telegram durante el relevo.
     """
 
-    telegram_send_message(
-        chat_id,
-        "🔄 [Kurara (Systems)] Iniciando relevo automático del núcleo orquestador en la nube tras 6 horas de guardia...",
-    )
+    try:
+        trigger_github_handoff()
 
-    trigger_github_handoff()
+        print(
+            "[Kurara OS] Nuevo workflow de GitHub Actions "
+            "disparado correctamente. Cerrando instancia actual."
+        )
 
-    print(
-        "[Kurara OS] Nuevo workflow de GitHub Actions "
-        "disparado correctamente. Cerrando instancia actual."
-    )
+    except Exception as error:
+        print(
+            "[Kurara OS] No se pudo disparar el nuevo workflow "
+            "de GitHub Actions:",
+            error,
+        )
 
-    sys.exit(0)
+        print(
+            "[Kurara OS] Cerrando igualmente la instancia actual "
+            "para evitar que continúe el bucle antiguo."
+        )
+
+    finally:
+        sys.exit(0)
 
 
 # ============================================================
