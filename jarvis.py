@@ -97,13 +97,8 @@ N8N_WEBHOOK_URL = os.getenv(
 )
 
 # Conexión con Cloudflare Worker (Kurara Bridge).
-KURARA_BRIDGE_URL = os.getenv(
-    "KURARA_BRIDGE_URL"
-)
-BRIDGE_SECRET = os.getenv(
-    "BRIDGE_SECRET"
-)
-
+KURARA_BRIDGE_URL = os.getenv("KURARA_BRIDGE_URL")
+BRIDGE_SECRET = os.getenv("BRIDGE_SECRET")
 
 # ============================================================
 # VALIDACIÓN DEL ENTORNO
