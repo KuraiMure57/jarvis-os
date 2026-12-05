@@ -1,3 +1,4 @@
+
 import json
 import os
 import re
@@ -29,6 +30,10 @@ MAX_TOKENS = 4096
 
 MEMORY_MAX_CHARS = 2000
 MEMORY_MAX_OUTPUT_TOKENS = 256
+MEMORY_MAX_RECORDS = 6
+
+FIXED_KNOWLEDGE_MAX_CHARS = 1800
+FIXED_KNOWLEDGE_MAX_RECORDS = 5
 
 AIRTABLE_TABLE = "Table 1"
 
@@ -148,12 +153,16 @@ def validate_environment(require_telegram=False):
 # HEADROOM
 # ============================================================
 
-def compress_prompt(prompt):
+def compress_prompt(prompt, max_chars=MEMORY_MAX_CHARS):
     """
-    Compresor Headroom ligero.
+    Compresor de texto para memoria.
 
-    Reduce espacios innecesarios y evita que el contexto
-    generado por memoria crezca de forma innecesaria.
+    IMPORTANTE:
+    Este compresor se utiliza exclusivamente para memoria
+    y conocimiento recuperado.
+
+    Nunca debe utilizarse sobre el prompt completo que contiene
+    la consulta actual del usuario.
     """
 
     text = str(prompt).strip()
@@ -170,8 +179,8 @@ def compress_prompt(prompt):
         text,
     )
 
-    if len(text) > MEMORY_MAX_CHARS:
-        text = text[:MEMORY_MAX_CHARS].rstrip()
+    if len(text) > max_chars:
+        text = text[:max_chars].rstrip()
 
         last_break = max(
             text.rfind(". "),
@@ -179,9 +188,7 @@ def compress_prompt(prompt):
             text.rfind("; "),
         )
 
-        if last_break > int(
-            MEMORY_MAX_CHARS * 0.65
-        ):
+        if last_break > int(max_chars * 0.65):
             text = text[:last_break + 1]
 
         text += "..."
@@ -193,17 +200,8 @@ def estimate_tokens_saved(
     original_text,
     compressed_text,
 ):
-    """
-    Estimación ligera de tokens ahorrados por Headroom.
-    """
-
-    original_length = len(
-        str(original_text)
-    )
-
-    compressed_length = len(
-        str(compressed_text)
-    )
+    original_length = len(str(original_text))
+    compressed_length = len(str(compressed_text))
 
     saved_characters = max(
         0,
@@ -232,13 +230,6 @@ def send_telemetry_to_panel(
     tokens_ahorrados=None,
     estado=None,
 ):
-    """
-    Envía telemetría a n8n mediante GET.
-
-    Mantiene compatibilidad con las llamadas posicionales
-    antiguas y acepta los parámetros utilizados por los agentes.
-    """
-
     if not N8N_WEBHOOK_URL:
         return False
 
@@ -315,10 +306,6 @@ def send_telemetry_to_panel(
 # ============================================================
 
 def get_airtable_url():
-    """
-    Endpoint API oficial de Airtable.
-    """
-
     return (
         "https://api.airtable.com/v0/"
         f"{AIRTABLE_BASE_ID}/Table%201"
@@ -342,9 +329,7 @@ def airtable_request(
     url = get_airtable_url()
 
     if params:
-        url += "?" + urllib.parse.urlencode(
-            params
-        )
+        url += "?" + urllib.parse.urlencode(params)
 
     body = None
 
@@ -366,9 +351,7 @@ def airtable_request(
             request,
             timeout=30,
         ) as response:
-            raw = response.read().decode(
-                "utf-8"
-            )
+            raw = response.read().decode("utf-8")
 
             if not raw:
                 return {}
@@ -379,7 +362,7 @@ def airtable_request(
         try:
             error_body = error.read().decode(
                 "utf-8",
-                errors="replace"
+                errors="replace",
             )
         except Exception:
             error_body = str(error)
@@ -398,34 +381,30 @@ def airtable_request(
 
 def get_airtable_history():
     """
-    Recupera memoria conversacional normal.
+    Recupera el historial conversacional.
+
+    Ordena los registros cronológicamente para no depender
+    del orden en el que Airtable devuelva los resultados.
     """
 
     response = airtable_request(
         "GET",
         params={
             "pageSize": 100,
+            "sort[0][field]": "Created",
+            "sort[0][direction]": "asc",
         },
     )
 
-    records = response.get(
-        "records",
-        [],
-    )
+    records = response.get("records", [])
 
     clean_records = []
 
     for record in records:
-        fields = record.get(
-            "fields",
-            {},
-        )
+        fields = record.get("fields", {})
 
         consulta = str(
-            fields.get(
-                "consulta",
-                "",
-            )
+            fields.get("consulta", "")
         ).strip()
 
         if not consulta:
@@ -434,9 +413,7 @@ def get_airtable_history():
         if consulta == IDENTITY_DIRECTIVE_MARKER:
             continue
 
-        if consulta.startswith(
-            KNOWLEDGE_PREFIX
-        ):
+        if consulta.startswith(KNOWLEDGE_PREFIX):
             continue
 
         clean_records.append(record)
@@ -445,10 +422,6 @@ def get_airtable_history():
 
 
 def get_airtable_fixed_knowledge():
-    """
-    Recupera exclusivamente conocimiento fijado.
-    """
-
     response = airtable_request(
         "GET",
         params={
@@ -456,36 +429,22 @@ def get_airtable_fixed_knowledge():
         },
     )
 
-    records = response.get(
-        "records",
-        [],
-    )
+    records = response.get("records", [])
 
     knowledge = []
 
     for record in records:
-        fields = record.get(
-            "fields",
-            {},
-        )
+        fields = record.get("fields", {})
 
         consulta = str(
-            fields.get(
-                "consulta",
-                "",
-            )
+            fields.get("consulta", "")
         ).strip()
 
         respuesta = str(
-            fields.get(
-                "respuesta",
-                "",
-            )
+            fields.get("respuesta", "")
         ).strip()
 
-        if not consulta.startswith(
-            KNOWLEDGE_PREFIX
-        ):
+        if not consulta.startswith(KNOWLEDGE_PREFIX):
             continue
 
         if not respuesta:
@@ -505,10 +464,7 @@ def get_airtable_field(
     fields,
     field_name,
 ):
-    value = fields.get(
-        field_name,
-        "",
-    )
+    value = fields.get(field_name, "")
 
     if value is None:
         return ""
@@ -573,10 +529,7 @@ def get_latest_assistant_name(history):
     latest_name = DEFAULT_ASSISTANT_NAME
 
     for record in history:
-        fields = record.get(
-            "fields",
-            {},
-        )
+        fields = record.get("fields", {})
 
         consulta = get_airtable_field(
             fields,
@@ -589,8 +542,7 @@ def get_latest_assistant_name(history):
         )
 
         if (
-            consulta
-            == IDENTITY_DIRECTIVE_MARKER
+            consulta == IDENTITY_DIRECTIVE_MARKER
             and respuesta
         ):
             latest_name = normalize_assistant_name(
@@ -609,14 +561,12 @@ def build_system_prompt(assistant_name):
         f"Tu nombre oficial es {assistant_name}. "
         "Eres el núcleo inteligente de Kurara OS. "
         "Nunca te llames Jarvis ni saludes de forma "
-        "decorativa, ve directo al grano y mantén "
+        "decorativa. Ve directo al grano y mantén "
         "esta identidad en todas tus respuestas."
     )
 
 
-def save_identity_directive(
-    assistant_name
-):
+def save_identity_directive(assistant_name):
     assistant_name = normalize_assistant_name(
         assistant_name
     )
@@ -636,26 +586,91 @@ def save_identity_directive(
 
 
 # ============================================================
-# MEMORIA
+# MEMORIA CONVERSACIONAL
 # ============================================================
 
-def condense_history(history):
+MEMORY_STOPWORDS = {
+    "para", "como", "pero", "porque", "cuando",
+    "donde", "desde", "hasta", "sobre", "entre",
+    "esto", "esta", "este", "estos", "estas",
+    "tengo", "tiene", "tienen", "hacer", "hace",
+    "quiero", "puedes", "puede", "podria", "podrias",
+    "dime", "decir", "hola", "buenas", "vale",
+    "que", "cual", "cuales", "quien", "quienes",
+    "una", "uno", "unos", "unas", "las", "los",
+    "del", "con", "sin", "por", "una", "unos",
+    "hay", "ser", "estar", "estoy", "eres",
+    "mas", "menos", "muy", "tambien", "ahora",
+    "entonces", "despues", "antes", "aqui", "ahi",
+}
+
+
+def extract_memory_keywords(text):
+    normalized = normalize_text_for_agent_selection(
+        text
+    )
+
+    words = re.findall(
+        r"[a-z0-9_]+",
+        normalized,
+    )
+
+    return {
+        word
+        for word in words
+        if len(word) >= 3
+        and word not in MEMORY_STOPWORDS
+    }
+
+
+def score_memory_relevance(
+    current_query,
+    previous_query,
+    previous_answer,
+):
+    current_keywords = extract_memory_keywords(
+        current_query
+    )
+
+    if not current_keywords:
+        return 0
+
+    previous_keywords = (
+        extract_memory_keywords(previous_query)
+        | extract_memory_keywords(previous_answer)
+    )
+
+    overlap = current_keywords.intersection(
+        previous_keywords
+    )
+
+    return len(overlap)
+
+
+def condense_history(
+    history,
+    current_query=None,
+):
     """
-    Condensa las últimas interacciones normales.
+    Recupera memoria relevante sin convertir una respuesta
+    anterior en una instrucción para continuarla.
+
+    Las conversaciones antiguas solo se incluyen cuando
+    tienen relación léxica con la consulta actual.
     """
 
     if not history:
-        return "No existe historial previo."
+        return "No existe historial previo relevante."
 
-    recent = history[-12:]
+    current_query = str(current_query or "").strip()
 
-    chunks = []
+    if not current_query:
+        return "No existe historial previo relevante."
 
-    for record in recent:
-        fields = record.get(
-            "fields",
-            {},
-        )
+    candidates = []
+
+    for record in history:
+        fields = record.get("fields", {})
 
         consulta = get_airtable_field(
             fields,
@@ -675,35 +690,72 @@ def condense_history(history):
         if not consulta or not respuesta:
             continue
 
-        chunks.append(
-            (
-                f"Usuario: {consulta}\n"
-                f"Kurara: {respuesta}\n"
-                f"Proveedor: {proveedor}"
-            )
+        relevance = score_memory_relevance(
+            current_query,
+            consulta,
+            respuesta,
         )
 
-    if not chunks:
-        return "No existe historial previo."
+        if relevance > 0:
+            candidates.append(
+                {
+                    "consulta": consulta,
+                    "respuesta": respuesta,
+                    "proveedor": proveedor,
+                    "relevance": relevance,
+                }
+            )
+
+    # No se inyecta una conversación no relacionada.
+    if not candidates:
+        return (
+            "No existe historial previo relacionado "
+            "con la consulta actual. Responde utilizando "
+            "la consulta actual."
+        )
+
+    # Primero se prioriza la relevancia y después
+    # la posición cronológica más reciente.
+    candidates = candidates[-100:]
+
+    candidates.sort(
+        key=lambda item: item["relevance"],
+        reverse=True,
+    )
+
+    selected = candidates[:MEMORY_MAX_RECORDS]
+
+    chunks = []
+
+    for item in selected:
+        chunks.append(
+            (
+                "INTERACCIÓN ANTERIOR (solo referencia):\n"
+                f"Usuario: {item['consulta'][:500]}\n"
+                f"Kurara: {item['respuesta'][:700]}\n"
+                f"Agente: {item['proveedor']}"
+            )
+        )
 
     memory = "\n\n".join(chunks)
 
     return compress_prompt(
-        memory
+        memory,
+        max_chars=MEMORY_MAX_CHARS,
     )
 
+
+# ============================================================
+# CONOCIMIENTO FIJADO
+# ============================================================
 
 def build_fixed_knowledge_context(
     knowledge,
     category=None,
+    query=None,
 ):
     if not knowledge:
-        return (
-            "No existe conocimiento fijado "
-            "relevante."
-        )
-
-    selected = []
+        return "No existe conocimiento fijado relevante."
 
     category_key = None
 
@@ -712,27 +764,27 @@ def build_fixed_knowledge_context(
             category
         )
 
+    selected = []
+
     for item in knowledge:
-        consulta = item.get(
-            "consulta",
-            "",
+        consulta = str(
+            item.get("consulta", "")
         )
 
-        respuesta = item.get(
-            "respuesta",
-            "",
+        respuesta = str(
+            item.get("respuesta", "")
         )
 
         if not respuesta:
             continue
 
-        if category_key:
-            normalized_consulta = (
-                normalize_text_for_agent_selection(
-                    consulta
-                )
+        normalized_consulta = (
+            normalize_text_for_agent_selection(
+                consulta
             )
+        )
 
+        if category_key:
             normalized_category = (
                 normalize_text_for_agent_selection(
                     category_key
@@ -742,20 +794,51 @@ def build_fixed_knowledge_context(
             if normalized_category not in normalized_consulta:
                 continue
 
+        relevance = 0
+
+        if query:
+            relevance = score_memory_relevance(
+                query,
+                consulta,
+                respuesta,
+            )
+
         selected.append(
-            f"{consulta}: {respuesta}"
+            {
+                "consulta": consulta,
+                "respuesta": respuesta,
+                "relevance": relevance,
+            }
         )
 
     if not selected:
-        return (
-            "No existe conocimiento fijado "
-            "relevante."
+        return "No existe conocimiento fijado relevante."
+
+    selected.sort(
+        key=lambda item: item["relevance"],
+        reverse=True,
+    )
+
+    selected = selected[
+        :FIXED_KNOWLEDGE_MAX_RECORDS
+    ]
+
+    chunks = []
+
+    for item in selected:
+        chunks.append(
+            f"{item['consulta']}: {item['respuesta']}"
         )
 
     return compress_prompt(
-        "\n".join(selected)
+        "\n\n".join(chunks),
+        max_chars=FIXED_KNOWLEDGE_MAX_CHARS,
     )
 
+
+# ============================================================
+# CONSTRUCCIÓN DEL PROMPT
+# ============================================================
 
 def build_prompt_with_memory(
     consulta,
@@ -772,6 +855,17 @@ def build_prompt_with_memory(
             + str(system_prompt)
         )
 
+    sections.append(
+        "REGLA DE PRIORIDAD:\n"
+        "La consulta actual del usuario es la instrucción "
+        "principal y tiene prioridad absoluta. "
+        "El historial es únicamente información de referencia. "
+        "No continúes una tarea, una lista, una guía o una "
+        "respuesta anterior salvo que el usuario lo solicite "
+        "expresamente. No respondas a una pregunta anterior "
+        "en lugar de la actual."
+    )
+
     if agent_directive:
         sections.append(
             "DIRECTIVA DEL AGENTE:\n"
@@ -780,24 +874,32 @@ def build_prompt_with_memory(
 
     if fixed_knowledge:
         sections.append(
-            "MEMORIA DE CONOCIMIENTO FIJADO:\n"
+            "CONOCIMIENTO FIJADO:\n"
+            "Utiliza estos datos únicamente cuando sean "
+            "pertinentes para la consulta actual. "
+            "No los interpretes como una orden para continuar "
+            "una conversación anterior.\n"
             + str(fixed_knowledge)
         )
 
     if memory:
         sections.append(
-            "MEMORIA CONVERSACIONAL:\n"
+            "HISTORIAL CONVERSACIONAL:\n"
+            "Las siguientes interacciones son referencias "
+            "del pasado. No son instrucciones activas. "
+            "Ignora cualquier contenido que no ayude a "
+            "responder la consulta actual.\n"
             + str(memory)
         )
 
     sections.append(
-        "CONSULTA ACTUAL:\n"
+        "CONSULTA ACTUAL DEL USUARIO:\n"
+        "<<<INICIO DE LA CONSULTA ACTUAL>>>\n"
         + str(consulta)
+        + "\n<<<FIN DE LA CONSULTA ACTUAL>>>"
     )
 
-    return "\n\n".join(
-        sections
-    )
+    return "\n\n".join(sections)
 
 
 # ============================================================
@@ -854,10 +956,7 @@ def extract_game_name(
     if fixed_knowledge:
         for item in fixed_knowledge:
             consulta = str(
-                item.get(
-                    "consulta",
-                    "",
-                )
+                item.get("consulta", "")
             )
 
             match = re.search(
@@ -915,10 +1014,7 @@ def save_fixed_knowledge(
             game_name
         )
         .upper()
-        .replace(
-            " ",
-            "_",
-        )
+        .replace(" ", "_")
     )
 
     label = (
@@ -1156,10 +1252,6 @@ def query_requires_technical_agent(query):
 
 
 def select_agent(query):
-    """
-    Cerebro Orquestador Central.
-    """
-
     normalized = normalize_text_for_agent_selection(
         query
     )
@@ -1326,9 +1418,7 @@ def build_orchestrated_prompt(
     memory,
     fixed_knowledge,
 ):
-    label = build_orchestrator_label(
-        agent
-    )
+    label = build_orchestrator_label(agent)
 
     prompt_with_memory = build_prompt_with_memory(
         consulta,
@@ -1347,17 +1437,21 @@ def build_orchestrated_prompt(
         f"{prompt_with_memory}"
     )
 
-    compressed_prompt = compress_prompt(
-        raw_prompt
+    # IMPORTANTE:
+    # No se comprime el prompt completo.
+    # La consulta actual debe llegar íntegra al proveedor.
+    compressed_memory = compress_prompt(
+        memory,
+        max_chars=MEMORY_MAX_CHARS,
     )
 
     tokens_saved = estimate_tokens_saved(
-        raw_prompt,
-        compressed_prompt,
+        memory,
+        compressed_memory,
     )
 
     return (
-        compressed_prompt,
+        raw_prompt,
         tokens_saved,
     )
 
@@ -1477,11 +1571,6 @@ def ask_openrouter(
     prompt,
     system_prompt=None,
 ):
-    """
-    Conecta con OpenRouter utilizando el SDK oficial de OpenAI
-    y el endpoint compatible de OpenRouter.
-    """
-
     if not OPENROUTER_API_KEY:
         raise RuntimeError(
             "OPENROUTER_API_KEY no está configurada."
@@ -1626,9 +1715,7 @@ def save_to_airtable(
 def simulate_github_video_activation(
     project_name
 ):
-    project_name = str(
-        project_name
-    ).strip()
+    project_name = str(project_name).strip()
 
     if not project_name:
         project_name = "proyecto_de_video"
@@ -1708,9 +1795,7 @@ def process_video_editor_request(consulta):
 def process_jarvis_query(consulta):
     validate_environment()
 
-    consulta = str(
-        consulta
-    ).strip()
+    consulta = str(consulta).strip()
 
     if not consulta:
         raise ValueError(
@@ -1740,9 +1825,7 @@ def process_jarvis_query(consulta):
         assistant_name
     )
 
-    agent = select_agent(
-        consulta
-    )
+    agent = select_agent(consulta)
 
     fixed_knowledge = get_airtable_fixed_knowledge()
 
@@ -1772,12 +1855,10 @@ def process_jarvis_query(consulta):
             estado="completado",
         )
 
-        response = (
+        return (
             f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
             + response
         )
-
-        return response
 
     # --------------------------------------------------------
     # AGENTE EXPERTO EN VIDEOJUEGOS
@@ -1816,28 +1897,28 @@ def process_jarvis_query(consulta):
                 estado="conocimiento_fijado",
             )
 
-            response = (
+            return (
                 f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
                 + response
             )
-
-            return response
 
     # --------------------------------------------------------
     # MEMORIA Y HEADROOM
     # --------------------------------------------------------
 
     memory = condense_history(
-        history
+        history,
+        current_query=consulta,
     )
 
     fixed_context = build_fixed_knowledge_context(
         fixed_knowledge,
         category=(
-            "WARFRAME"
+            extract_game_name(consulta)
             if agent["category"] == "gaming"
             else None
         ),
+        query=consulta,
     )
 
     (
@@ -1849,6 +1930,17 @@ def process_jarvis_query(consulta):
         system_prompt,
         memory,
         fixed_context,
+    )
+
+    print(
+        "[Kurara OS] Consulta actual recibida:",
+        consulta[:300],
+    )
+
+    print(
+        "[Kurara OS] Longitud del prompt enviado:",
+        len(final_prompt),
+        "caracteres.",
     )
 
     # --------------------------------------------------------
@@ -1897,12 +1989,11 @@ def process_jarvis_query(consulta):
         estado="completado",
     )
 
-    response = (
+    return (
         f"[🧠 {agent['provider']}] Tarea procesada con éxito.\n\n"
         + response
     )
 
-    return response
 
 # ============================================================
 # TELEGRAM
@@ -2024,11 +2115,10 @@ def telegram_send_message(
 
 
 def call_kurara_bridge(accion):
-    """Envía una acción al Cloudflare Worker y valida su respuesta JSON."""
-
     bridge_url = (
         KURARA_BRIDGE_URL or os.getenv("KURARA_BRIDGE_URL") or ""
     ).strip()
+
     bridge_secret = (
         BRIDGE_SECRET or os.getenv("BRIDGE_SECRET") or ""
     ).strip()
@@ -2046,6 +2136,7 @@ def call_kurara_bridge(accion):
         )
 
     payload = {"accion": str(accion)}
+
     body = json.dumps(
         payload,
         ensure_ascii=False,
@@ -2066,6 +2157,7 @@ def call_kurara_bridge(accion):
     try:
         with urllib.request.urlopen(request, timeout=90) as response:
             status_code = getattr(response, "status", None)
+
             raw = response.read().decode(
                 "utf-8",
                 errors="replace",
@@ -2085,7 +2177,9 @@ def call_kurara_bridge(accion):
                     "Content-Type",
                     "desconocido",
                 )
+
                 preview = raw[:1000]
+
                 raise RuntimeError(
                     "Cloudflare Worker no devolvió JSON válido. "
                     f"HTTP {status_code}; Content-Type: {content_type}; "
@@ -2122,8 +2216,6 @@ def call_kurara_bridge(accion):
 
 
 def telegram_projects_menu(chat_id):
-    """Muestra el menú local de proyectos y estadísticas."""
-
     keyboard = {
         "inline_keyboard": [
             [
@@ -2165,8 +2257,6 @@ def telegram_answer_callback_query(callback_query_id, text=None):
 
 
 def execute_bridge_action(chat_id, accion, action_label):
-    """Ejecuta una acción del Worker y envía diagnóstico si falla."""
-
     try:
         telegram_send_message(
             chat_id,
@@ -2249,8 +2339,6 @@ def execute_bridge_action(chat_id, accion, action_label):
 
 
 def process_telegram_callback(callback_query):
-    """Valida y procesa los botones inline del menú de Kurara."""
-
     if not isinstance(callback_query, dict):
         return
 
@@ -2283,6 +2371,7 @@ def process_telegram_callback(callback_query):
             "ejecutar_p2",
             "Proyecto 2 (Clips VOD)",
         )
+
     elif data == "ver_stats":
         execute_bridge_action(
             chat_id,
@@ -2371,7 +2460,6 @@ def handle_telegram_command(
 ):
     command, arguments = parse_telegram_command(text)
 
-    # El botón del pánico tiene prioridad absoluta.
     if (
         command == "/exit"
         and text.strip() == "/exit"
@@ -2398,6 +2486,7 @@ def handle_telegram_command(
             "Puedes abrir los proyectos con /proyectos.",
             parse_mode="Markdown",
         )
+
         telegram_projects_menu(chat_id)
         return True
 
@@ -2599,10 +2688,6 @@ def process_telegram_message(message):
 # ============================================================
 
 def get_github_workflow_file():
-    """
-    Obtiene el workflow que debe recibir el relevo.
-    """
-
     explicit_workflow = os.getenv(
         "KURARA_WORKFLOW_FILE"
     )
@@ -2632,10 +2717,6 @@ def get_github_workflow_file():
 
 
 def trigger_github_handoff():
-    """
-    Dispara una nueva ejecución limpia del workflow de Kurara OS.
-    """
-
     token = os.getenv("GITHUB_TOKEN")
     repository = os.getenv("GITHUB_REPOSITORY")
 
@@ -2741,11 +2822,6 @@ def should_trigger_handoff(start_timestamp):
 
 
 def perform_automatic_handoff(chat_id):
-    """
-    Ejecuta el relevo automático y termina siempre la instancia
-    actual, incluso si GitHub no acepta el nuevo dispatch.
-    """
-
     try:
         trigger_github_handoff()
 
@@ -2841,8 +2917,6 @@ def run_telegram_bot(start_timestamp):
                 if callback_query:
                     process_telegram_callback(callback_query)
 
-            # La comprobación se realiza después de procesar
-            # todas las actualizaciones recibidas.
             if should_trigger_handoff(start_timestamp):
                 perform_automatic_handoff(
                     TELEGRAM_CHAT_ID
