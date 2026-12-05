@@ -20,6 +20,10 @@ from openai import OpenAI
 
 GEMINI_MODEL = "gemini-3.8-flash"
 OPENAI_MODEL = "gpt-5-mini"
+OPENROUTER_MODEL = os.getenv(
+    "OPENROUTER_MODEL",
+    "openai/gpt-5-mini",
+)
 
 MAX_TOKENS = 4096
 
@@ -36,8 +40,6 @@ TELEGRAM_API_URL = "https://api.telegram.org/bot"
 # AUTORELEVO ETERNO POR CÓDIGO
 # ============================================================
 
-# 5 h 15 min. El nuevo workflow tendrá tiempo para arrancar
-# antes de que el runner antiguo alcance su límite operativo.
 AUTO_HANDOFF_SECONDS = 18900
 
 GITHUB_API_URL = "https://api.github.com"
@@ -77,6 +79,7 @@ load_dotenv()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
@@ -92,14 +95,13 @@ TELEGRAM_CHAT_ID = os.getenv(
     "TELEGRAM_CHAT_ID"
 )
 
-# Variable opcional para telemetría visual mediante n8n.
 N8N_WEBHOOK_URL = os.getenv(
     "N8N_WEBHOOK_URL"
 )
 
-# Conexión con Cloudflare Worker (Kurara Bridge).
 KURARA_BRIDGE_URL = os.getenv("KURARA_BRIDGE_URL")
 BRIDGE_SECRET = os.getenv("BRIDGE_SECRET")
+
 
 # ============================================================
 # VALIDACIÓN DEL ENTORNO
@@ -108,11 +110,11 @@ BRIDGE_SECRET = os.getenv("BRIDGE_SECRET")
 def validate_environment(require_telegram=False):
     missing = []
 
-    if not GEMINI_API_KEY:
-        missing.append("GEMINI_API_KEY")
-
-    if not OPENAI_API_KEY:
-        missing.append("OPENAI_API_KEY")
+    if not GEMINI_API_KEY and not OPENROUTER_API_KEY:
+        missing.append(
+            "GEMINI_API_KEY o OPENROUTER_API_KEY "
+            "(al menos uno de los dos)"
+        )
 
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
         missing.append(
@@ -193,9 +195,6 @@ def estimate_tokens_saved(
 ):
     """
     Estimación ligera de tokens ahorrados por Headroom.
-
-    No pretende sustituir el contador real del proveedor.
-    Se utiliza únicamente como métrica de telemetría.
     """
 
     original_length = len(
@@ -222,18 +221,41 @@ def estimate_tokens_saved(
 # ============================================================
 
 def send_telemetry_to_panel(
-    event_type,
+    event_type=None,
     message_text="",
     chat_id=None,
     provider="",
     status="",
+    *,
+    agente=None,
+    consulta=None,
+    tokens_ahorrados=None,
+    estado=None,
 ):
-    """Envía telemetría a n8n mediante GET y parámetros URL."""
+    """
+    Envía telemetría a n8n mediante GET.
+
+    Mantiene compatibilidad con las llamadas posicionales
+    antiguas y acepta los parámetros utilizados por los agentes.
+    """
 
     if not N8N_WEBHOOK_URL:
         return False
 
+    if consulta is not None:
+        message_text = consulta
+
+    if agente is not None:
+        provider = agente
+
+    if estado is not None:
+        status = estado
+
+    if event_type is None:
+        event_type = "agent_execution"
+
     base_url = N8N_WEBHOOK_URL.rstrip("/")
+
     if not base_url.endswith("/webhook/kurara_telemetria"):
         base_url += "/webhook/kurara_telemetria"
 
@@ -246,7 +268,13 @@ def send_telemetry_to_panel(
         "timestamp": str(int(time.time())),
     }
 
+    if tokens_ahorrados is not None:
+        params["tokens_saved"] = str(
+            max(0, int(tokens_ahorrados))
+        )
+
     url = f"{base_url}?{urllib.parse.urlencode(params)}"
+
     request = urllib.request.Request(
         url,
         headers={
@@ -263,7 +291,11 @@ def send_telemetry_to_panel(
         ) as response:
             return 200 <= response.status < 300
 
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+    except (
+        urllib.error.HTTPError,
+        urllib.error.URLError,
+        TimeoutError,
+    ) as error:
         print(
             "[Kurara OS] Telemetría n8n no disponible:",
             error,
@@ -285,9 +317,6 @@ def send_telemetry_to_panel(
 def get_airtable_url():
     """
     Endpoint API oficial de Airtable.
-
-    Se mantiene Table%201 para evitar problemas con el espacio
-    existente en el nombre de la tabla.
     """
 
     return (
@@ -370,9 +399,6 @@ def airtable_request(
 def get_airtable_history():
     """
     Recupera memoria conversacional normal.
-
-    Las memorias fijadas y la identidad se excluyen del historial
-    normal para ahorrar tokens.
     """
 
     response = airtable_request(
@@ -421,9 +447,6 @@ def get_airtable_history():
 def get_airtable_fixed_knowledge():
     """
     Recupera exclusivamente conocimiento fijado.
-
-    Estas entradas funcionan como memoria de largo plazo y no
-    se mezclan con el historial conversacional para ahorrar tokens.
     """
 
     response = airtable_request(
@@ -619,9 +642,6 @@ def save_identity_directive(
 def condense_history(history):
     """
     Condensa las últimas interacciones normales.
-
-    El conocimiento fijado NO entra aquí porque se recupera
-    mediante get_airtable_fixed_knowledge().
     """
 
     if not history:
@@ -652,10 +672,7 @@ def condense_history(history):
             "proveedor",
         )
 
-        if not consulta:
-            continue
-
-        if not respuesta:
+        if not consulta or not respuesta:
             continue
 
         chunks.append(
@@ -722,10 +739,7 @@ def build_fixed_knowledge_context(
                 )
             )
 
-            if (
-                normalized_category
-                not in normalized_consulta
-            ):
+            if normalized_category not in normalized_consulta:
                 continue
 
         selected.append(
@@ -790,9 +804,7 @@ def build_prompt_with_memory(
 # MEMORIA CRUZADA DE VIDEOJUEGOS
 # ============================================================
 
-def detect_fixed_knowledge_request(
-    prompt
-):
+def detect_fixed_knowledge_request(prompt):
     normalized = normalize_text_for_agent_selection(
         prompt
     )
@@ -860,9 +872,7 @@ def extract_game_name(
     return "VIDEOJUEGOS"
 
 
-def clean_fixed_knowledge_text(
-    prompt
-):
+def clean_fixed_knowledge_text(prompt):
     text = str(prompt).strip()
 
     patterns = [
@@ -1065,9 +1075,7 @@ def build_architect_agent_directive():
 # NORMALIZACIÓN Y SELECTOR
 # ============================================================
 
-def normalize_text_for_agent_selection(
-    text
-):
+def normalize_text_for_agent_selection(text):
     text = str(text).lower()
 
     replacements = {
@@ -1105,9 +1113,7 @@ def contains_keyword(
     )
 
 
-def query_requires_technical_agent(
-    query
-):
+def query_requires_technical_agent(query):
     normalized = normalize_text_for_agent_selection(
         query
     )
@@ -1152,13 +1158,6 @@ def query_requires_technical_agent(
 def select_agent(query):
     """
     Cerebro Orquestador Central.
-
-    Prioridad:
-    1. Editor de Vídeo / Automatización
-    2. Videojuegos / Memoria Cruzada
-    3. Inversiones / Análisis de Riesgo
-    4. Arquitectura / soporte técnico
-    5. Arquitecto como agente generalista
     """
 
     normalized = normalize_text_for_agent_selection(
@@ -1281,9 +1280,7 @@ def select_agent(query):
             "directive": build_finance_agent_directive(),
         }
 
-    if query_requires_technical_agent(
-        normalized
-    ):
+    if query_requires_technical_agent(normalized):
         return {
             "name": AGENT_ARCHITECT,
             "short_name": "Agente Arquitecto de Sistemas",
@@ -1314,9 +1311,7 @@ def select_agent(query):
 # ORQUESTADOR
 # ============================================================
 
-def build_orchestrator_label(
-    agent
-):
+def build_orchestrator_label(agent):
     return (
         "[🧠 Orquestador] "
         "Tarea asignada al "
@@ -1375,6 +1370,11 @@ def ask_gemini(
     prompt,
     system_prompt=None,
 ):
+    if not GEMINI_API_KEY:
+        raise RuntimeError(
+            "GEMINI_API_KEY no está configurada."
+        )
+
     client = genai.Client(
         api_key=GEMINI_API_KEY
     )
@@ -1427,6 +1427,11 @@ def ask_openai(
     prompt,
     system_prompt=None,
 ):
+    if not OPENAI_API_KEY:
+        raise RuntimeError(
+            "OPENAI_API_KEY no está configurada."
+        )
+
     client = OpenAI(
         api_key=OPENAI_API_KEY,
     )
@@ -1465,6 +1470,71 @@ def ask_openai(
 
 
 # ============================================================
+# OPENROUTER
+# ============================================================
+
+def ask_openrouter(
+    prompt,
+    system_prompt=None,
+):
+    """
+    Conecta con OpenRouter utilizando el SDK oficial de OpenAI
+    y el endpoint compatible de OpenRouter.
+    """
+
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError(
+            "OPENROUTER_API_KEY no está configurada."
+        )
+
+    client = OpenAI(
+        api_key=OPENROUTER_API_KEY,
+        base_url="https://openrouter.ai/api/v1",
+        default_headers={
+            "HTTP-Referer": "https://github.com/KuraiMure57/jarvis-os",
+            "X-Title": "Kurara OS",
+        },
+    )
+
+    messages = []
+
+    if system_prompt:
+        messages.append(
+            {
+                "role": "system",
+                "content": system_prompt,
+            }
+        )
+
+    messages.append(
+        {
+            "role": "user",
+            "content": prompt,
+        }
+    )
+
+    response = client.chat.completions.create(
+        model=OPENROUTER_MODEL,
+        messages=messages,
+        max_tokens=MAX_TOKENS,
+    )
+
+    if not response.choices:
+        raise RuntimeError(
+            "OpenRouter no devolvió ninguna opción."
+        )
+
+    content = response.choices[0].message.content
+
+    if not content:
+        raise RuntimeError(
+            "OpenRouter devolvió una respuesta vacía."
+        )
+
+    return content.strip()
+
+
+# ============================================================
 # ROUTER CENTRAL
 # ============================================================
 
@@ -1472,40 +1542,58 @@ def ask_jarvis(
     prompt,
     system_prompt=None,
 ):
-    gemini_error = None
+    errors = []
 
-    try:
-        return (
-            ask_gemini(
-                prompt,
-                system_prompt=system_prompt,
-            ),
-            "Gemini",
-        )
+    if GEMINI_API_KEY:
+        try:
+            return (
+                ask_gemini(
+                    prompt,
+                    system_prompt=system_prompt,
+                ),
+                "Gemini",
+            )
 
-    except Exception as error:
-        gemini_error = error
+        except Exception as error:
+            errors.append(
+                f"Gemini: {error}"
+            )
 
+            print(
+                "[Kurara OS] Gemini falló. "
+                "Activando fallback OpenRouter."
+            )
+
+    else:
         print(
-            "[Kurara OS] Gemini falló. "
-            "Activando fallback OpenAI."
+            "[Kurara OS] Gemini no está configurado. "
+            "Se utilizará OpenRouter."
         )
 
-    try:
-        return (
-            ask_openrouter(
-                prompt,
-                system_prompt=system_prompt,
-            ),
-            "OpenAI",
+    if OPENROUTER_API_KEY:
+        try:
+            return (
+                ask_openrouter(
+                    prompt,
+                    system_prompt=system_prompt,
+                ),
+                "OpenRouter",
+            )
+
+        except Exception as error:
+            errors.append(
+                f"OpenRouter: {error}"
+            )
+
+    else:
+        errors.append(
+            "OpenRouter: OPENROUTER_API_KEY no está configurada."
         )
 
-    except Exception as openrouter_error:
-        raise RuntimeError(
-            "Fallaron ambos proveedores.\n\n"
-            f"Gemini: {gemini_error}\n"
-            f"OpenAI: {openrouter_error}"
-        ) from openrouter_error
+    raise RuntimeError(
+        "No se pudo obtener respuesta de ningún proveedor.\n\n"
+        + "\n".join(errors)
+    )
 
 
 # ============================================================
@@ -1569,9 +1657,7 @@ def simulate_github_video_activation(
     )
 
 
-def extract_video_project_name(
-    prompt
-):
+def extract_video_project_name(prompt):
     text = str(prompt).strip()
 
     patterns = [
@@ -1599,9 +1685,7 @@ def extract_video_project_name(
 # PROCESAMIENTO ESPECÍFICO DEL EDITOR DE VÍDEO
 # ============================================================
 
-def process_video_editor_request(
-    consulta
-):
+def process_video_editor_request(consulta):
     project_name = extract_video_project_name(
         consulta
     )
@@ -1621,9 +1705,7 @@ def process_video_editor_request(
 # PROCESAMIENTO PRINCIPAL
 # ============================================================
 
-def process_jarvis_query(
-    consulta
-):
+def process_jarvis_query(consulta):
     validate_environment()
 
     consulta = str(
@@ -1662,9 +1744,7 @@ def process_jarvis_query(
         consulta
     )
 
-    fixed_knowledge = (
-        get_airtable_fixed_knowledge()
-    )
+    fixed_knowledge = get_airtable_fixed_knowledge()
 
     # --------------------------------------------------------
     # AGENTE EDITOR DE VÍDEO
@@ -1704,9 +1784,7 @@ def process_jarvis_query(
     # --------------------------------------------------------
 
     if agent["category"] == "gaming":
-        if detect_fixed_knowledge_request(
-            consulta
-        ):
+        if detect_fixed_knowledge_request(consulta):
             game_name = extract_game_name(
                 consulta,
                 fixed_knowledge=fixed_knowledge,
@@ -1810,9 +1888,6 @@ def process_jarvis_query(
 
     # --------------------------------------------------------
     # TELEMETRÍA N8N
-    #
-    # Se ejecuta justo después del guardado de la respuesta.
-    # Un fallo de n8n jamás puede romper Kurara OS.
     # --------------------------------------------------------
 
     send_telemetry_to_panel(
@@ -1828,7 +1903,6 @@ def process_jarvis_query(
     )
 
     return response
-
 
 # ============================================================
 # TELEGRAM
@@ -1930,8 +2004,6 @@ def telegram_send_message(
     parse_mode=None,
     reply_markup=None,
 ):
-    # Límite preventivo: Telegram admite hasta 4096 caracteres.
-    # Dejamos un margen y nunca enviamos más de 3900.
     text = str(text or "")[:3900]
 
     payload = {
@@ -2082,6 +2154,7 @@ def telegram_answer_callback_query(callback_query_id, text=None):
     payload = {
         "callback_query_id": callback_query_id,
     }
+
     if text:
         payload["text"] = str(text)[:180]
 
@@ -2187,7 +2260,6 @@ def process_telegram_callback(callback_query):
     chat_id = chat.get("id")
 
     if callback_id:
-        # Se confirma la recepción para que Telegram cierre el indicador.
         try:
             telegram_answer_callback_query(callback_id)
         except Exception as error:
@@ -2237,8 +2309,8 @@ def telegram_help_message():
         "• Agente Experto en Videojuegos\n"
         "• Agente Consultor de Inversiones\n"
         "• Agente Arquitecto de Sistemas\n"
-        "• Gemini como proveedor principal\n"
-        "• OpenAI como fallback\n"
+        "• Gemini como proveedor principal (si está configurado)\n"
+        "• OpenRouter como proveedor de respaldo\n"
         "• Router automático entre proveedores\n"
         "• Memoria persistente mediante Airtable\n"
         "• Memoria de conocimiento fijado\n"
@@ -2273,12 +2345,8 @@ def telegram_help_message():
     )
 
 
-def parse_telegram_command(
-    text
-):
-    text = str(
-        text
-    ).strip()
+def parse_telegram_command(text):
+    text = str(text).strip()
 
     if not text.startswith("/"):
         return None, []
@@ -2289,12 +2357,7 @@ def parse_telegram_command(
         return None, []
 
     command = parts[0]
-
-    command = command.split(
-        "@",
-        1,
-    )[0]
-
+    command = command.split("@", 1)[0]
     command = command.lower()
 
     arguments = parts[1:]
@@ -2306,16 +2369,9 @@ def handle_telegram_command(
     chat_id,
     text,
 ):
-    command, arguments = (
-        parse_telegram_command(
-            text
-        )
-    )
+    command, arguments = parse_telegram_command(text)
 
-    # El botón del pánico tiene prioridad absoluta sobre
-    # cualquier otra acción del analizador de comandos.
-    # Solo acepta el mensaje exacto /exit desde el chat
-    # autorizado; cualquier variante queda fuera de esta regla.
+    # El botón del pánico tiene prioridad absoluta.
     if (
         command == "/exit"
         and text.strip() == "/exit"
@@ -2332,8 +2388,6 @@ def handle_telegram_command(
             "🛑 Modo escucha finalizado con éxito. Núcleo orquestador desconectado.",
         )
 
-        # No se ejecuta ninguna lógica de autorelevo después
-        # del botón del pánico. La salida del proceso es definitiva.
         sys.exit(0)
 
     if command == "/start":
@@ -2356,7 +2410,6 @@ def handle_telegram_command(
             telegram_help_message(),
             parse_mode="Markdown",
         )
-
         return True
 
     if command == "/proyectos":
@@ -2390,12 +2443,9 @@ def handle_telegram_command(
                 ),
                 parse_mode="Markdown",
             )
-
             return True
 
-        project_name = " ".join(
-            arguments
-        ).strip()
+        project_name = " ".join(arguments).strip()
 
         print(
             "[Kurara OS] Iniciando conexión con "
@@ -2433,13 +2483,8 @@ def handle_telegram_command(
 # TELEGRAM MESSAGE PROCESSING
 # ============================================================
 
-def process_telegram_message(
-    message
-):
-    if not isinstance(
-        message,
-        dict,
-    ):
+def process_telegram_message(message):
+    if not isinstance(message, dict):
         return
 
     chat = message.get(
@@ -2447,22 +2492,17 @@ def process_telegram_message(
         {},
     )
 
-    chat_id = chat.get(
-        "id"
-    )
+    chat_id = chat.get("id")
 
     if chat_id is None:
         return
 
-    if str(chat_id) != str(
-        TELEGRAM_CHAT_ID
-    ):
+    if str(chat_id) != str(TELEGRAM_CHAT_ID):
         print(
             "[Kurara OS] Mensaje rechazado: "
             "chat_id no autorizado:",
             chat_id,
         )
-
         return
 
     text = message.get(
@@ -2473,12 +2513,8 @@ def process_telegram_message(
     if not text:
         return
 
-    text = str(
-        text
-    ).strip()
+    text = str(text).strip()
 
-    # Toda entrada recibida por Telegram queda registrada en n8n
-    # mediante una petición GET limpia, incluyendo comandos.
     send_telemetry_to_panel(
         "telegram_command" if text.startswith("/") else "telegram_message",
         text,
@@ -2492,7 +2528,6 @@ def process_telegram_message(
             chat_id,
             text,
         )
-
         return
 
     normalized_text = normalize_text_for_agent_selection(
@@ -2532,9 +2567,7 @@ def process_telegram_message(
         return
 
     try:
-        response = process_jarvis_query(
-            text
-        )
+        response = process_jarvis_query(text)
 
         telegram_send_message(
             chat_id,
@@ -2568,10 +2601,6 @@ def process_telegram_message(
 def get_github_workflow_file():
     """
     Obtiene el workflow que debe recibir el relevo.
-
-    KURARA_WORKFLOW_FILE permite fijarlo explícitamente. Como
-    respaldo se intenta obtener el nombre desde GITHUB_WORKFLOW_REF
-    y finalmente se utiliza telegram_bot.yml.
     """
 
     explicit_workflow = os.getenv(
@@ -2605,18 +2634,10 @@ def get_github_workflow_file():
 def trigger_github_handoff():
     """
     Dispara una nueva ejecución limpia del workflow de Kurara OS.
-
-    La llamada utiliza exclusivamente urllib.request y el
-    GITHUB_TOKEN proporcionado por GitHub Actions.
     """
 
-    token = os.getenv(
-        "GITHUB_TOKEN"
-    )
-
-    repository = os.getenv(
-        "GITHUB_REPOSITORY"
-    )
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
 
     if not token:
         raise RuntimeError(
@@ -2710,9 +2731,7 @@ def trigger_github_handoff():
         ) from error
 
 
-def should_trigger_handoff(
-    start_timestamp,
-):
+def should_trigger_handoff(start_timestamp):
     if start_timestamp is None:
         return False
 
@@ -2721,14 +2740,10 @@ def should_trigger_handoff(
     return elapsed >= AUTO_HANDOFF_SECONDS
 
 
-def perform_automatic_handoff(
-    chat_id,
-):
+def perform_automatic_handoff(chat_id):
     """
     Ejecuta el relevo automático y termina siempre la instancia
     actual, incluso si GitHub no acepta el nuevo dispatch.
-
-    No envía notificaciones de Telegram durante el relevo.
     """
 
     try:
@@ -2759,9 +2774,7 @@ def perform_automatic_handoff(
 # TELEGRAM BOT LOOP
 # ============================================================
 
-def run_telegram_bot(
-    start_timestamp,
-):
+def run_telegram_bot(start_timestamp):
     validate_environment(
         require_telegram=True
     )
@@ -2800,7 +2813,6 @@ def run_telegram_bot(
                 )
 
                 time.sleep(3)
-
                 continue
 
             updates = result.get(
@@ -2819,45 +2831,30 @@ def run_telegram_bot(
                     + 1
                 )
 
-                message = update.get(
-                    "message"
-                )
+                message = update.get("message")
 
                 if message:
-                    process_telegram_message(
-                        message
-                    )
+                    process_telegram_message(message)
 
-                callback_query = update.get(
-                    "callback_query"
-                )
+                callback_query = update.get("callback_query")
 
                 if callback_query:
-                    process_telegram_callback(
-                        callback_query
-                    )
+                    process_telegram_callback(callback_query)
 
-            # IMPORTANTE: la comprobación se realiza DESPUÉS de
-            # procesar todas las actualizaciones recibidas. Si el
-            # usuario ha enviado /exit antes del relevo, ese comando
-            # ejecutará sys.exit(0) y jamás llegará a este punto.
-            if should_trigger_handoff(
-                start_timestamp
-            ):
+            # La comprobación se realiza después de procesar
+            # todas las actualizaciones recibidas.
+            if should_trigger_handoff(start_timestamp):
                 perform_automatic_handoff(
                     TELEGRAM_CHAT_ID
                 )
-                # Cierre explícito: no continuar el bucle si el relevo retorna.
                 sys.exit(0)
 
-            # Evita un ciclo rápido de peticiones si getUpdates devuelve vacío.
             time.sleep(3)
 
         except KeyboardInterrupt:
             print(
                 "[Kurara OS] Bot detenido."
             )
-
             break
 
         except Exception as error:
@@ -2866,7 +2863,6 @@ def run_telegram_bot(
                 "de Telegram:",
                 error,
             )
-
             time.sleep(5)
 
 
@@ -2875,12 +2871,8 @@ def run_telegram_bot(
 # ============================================================
 
 def main():
-    # Timestamp único de esta instancia. El reloj del autorelevo
-    # empieza exactamente cuando arranca main().
     start_timestamp = time.time()
 
-    # Kurara OS funciona como servicio persistente: no necesita
-    # argumentos de consola y arranca directamente el polling.
     if not TELEGRAM_BOT_TOKEN:
         raise RuntimeError(
             "Falta TELEGRAM_BOT_TOKEN. Kurara OS no puede iniciar Telegram."
