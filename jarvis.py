@@ -51,7 +51,7 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY")
 GITHUB_WORKFLOW_FILE = os.getenv(
     "KURARA_WORKFLOW_FILE",
-    "telegram_bot.yml",
+    "run_jarvis.yml",
 )
 GITHUB_REF_NAME = os.getenv(
     "GITHUB_REF_NAME",
@@ -98,11 +98,8 @@ load_dotenv()
 
 
 def is_valid_api_key(value):
-    """
-    Rechaza claves vacías y valores de ejemplo habituales.
-    No valida el formato del proveedor ni imprime el contenido.
-    """
-    if not value:
+    """Rechaza claves vacías y placeholders sin mostrar su contenido."""
+    if value is None:
         return False
 
     normalized = str(value).strip().lower()
@@ -116,15 +113,6 @@ def is_valid_api_key(value):
         "xxxxxxxx", "insert_key", "insert_api_key",
     )
     return not any(marker in normalized for marker in placeholders)
-
-
-def redact_provider_error(error):
-    """Evita que una excepción del SDK pueda revelar claves configuradas."""
-    message = str(error)
-    for secret in (GEMINI_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY):
-        if secret:
-            message = message.replace(str(secret), "[CLAVE OCULTA]")
-    return message[:1200] or error.__class__.__name__
 
 
 _raw_gemini_api_key = os.getenv("GEMINI_API_KEY")
@@ -151,6 +139,15 @@ del _raw_gemini_api_key
 del _raw_openai_api_key
 del _raw_openrouter_api_key
 
+
+def redact_provider_error(error):
+    """Evita que los errores de proveedores revelen claves configuradas."""
+    message = str(error)
+    for secret in (GEMINI_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY):
+        if secret:
+            message = message.replace(str(secret), "[CLAVE OCULTA]")
+    return message[:1200] or error.__class__.__name__
+
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
 )
@@ -172,11 +169,7 @@ BRIDGE_SECRET = os.getenv("BRIDGE_SECRET")
 def validate_environment(require_telegram=False):
     missing = []
 
-    if not any((
-        GEMINI_API_KEY,
-        OPENROUTER_API_KEY,
-        OPENAI_API_KEY,
-    )):
+    if not any((GEMINI_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY)):
         missing.append(
             "GEMINI_API_KEY, OPENROUTER_API_KEY u OPENAI_API_KEY "
             "(al menos un proveedor válido)"
@@ -455,7 +448,7 @@ def get_latest_assistant_name(history):
 
 
 def build_system_prompt(assistant_name):
-    assistant_name = normalize_assistant_name(assistant_name)
+        assistant_name = normalize_assistant_name(assistant_name)
     return (
         f"Tu nombre oficial es {assistant_name}. "
         "Eres Kurara OS, una asistente inteligente, natural y resolutiva. "
@@ -768,6 +761,7 @@ def clean_fixed_knowledge_text(prompt):
         cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
+
 def save_fixed_knowledge(prompt, game_name):
     knowledge_text = clean_fixed_knowledge_text(prompt)
     if not knowledge_text:
@@ -791,6 +785,7 @@ def save_fixed_knowledge(prompt, game_name):
     }
     return airtable_request("POST", data=payload)
 
+
 # ============================================================
 # DIRECTIVAS DE LOS CINCO MODOS
 # ============================================================
@@ -813,9 +808,11 @@ def build_analyst_agent_directive():
         "funcionalidades sin autorización."
     )
 
+
 def build_architect_agent_directive():
     # Alias de compatibilidad para código que aún invoque esta función.
     return build_analyst_agent_directive()
+
 
 def build_video_editor_directive():
     return (
@@ -834,6 +831,7 @@ def build_video_editor_directive():
         "Registro de proveedor: Kurara (Artist)."
     )
 
+
 def build_gaming_agent_directive():
     return (
         "MODO ESPECIALIZADO: KURARA — GAMER.\n\n"
@@ -848,6 +846,7 @@ def build_gaming_agent_directive():
         "del juego cuando no dispongas de información suficiente.\n"
         "Registro de proveedor: Kurara (Gaming)."
     )
+
 
 def build_finance_agent_directive():
     return (
@@ -871,6 +870,7 @@ def build_finance_agent_directive():
         "📈, 📉, 🗒, 🗓, 📅, 📌, 📖, 🌟, ✨, ➡️. "
         "No utilices otros emojis dentro del análisis financiero."
     )
+
 
 def build_technical_writer_directive():
     return (
@@ -898,7 +898,8 @@ def build_technical_writer_directive():
         "Si el usuario pregunta por una avería anterior, solicita "
         "los datos necesarios para identificarla si no están presentes "
         "en el contexto disponible. No simules una búsqueda en una KB."
-    )
+            )
+
 
 # ============================================================
 # SELECCIÓN DE MODOS
@@ -990,8 +991,7 @@ def _explicit_mode_from_query(query):
     # de la expresión correctiva es el destino.
     correction_patterns = [
         r"\ben\s+vez\s+de\b",
-    ]
-            r"\ben\s+lugar\s+de\b",
+        r"\ben\s+lugar\s+de\b",
         r"\bno\s+quiero\b",
         r"\bno\s+uses\b",
         r"\bdeberias\s+activar\b",
@@ -1347,8 +1347,7 @@ def build_mode_transition_prefix(agent, previous_provider):
 
     label = labels.get(current_provider)
     return f"{label}\n\n" if label else ""
-
-
+    
 # ============================================================
 # ORQUESTADOR
 # ============================================================
@@ -1490,33 +1489,21 @@ def ask_openrouter(prompt, system_prompt=None):
 
 
 def ask_jarvis(prompt, system_prompt=None):
-        Fallback secuencial:
-    1. Gemini.
-    2. OpenRouter.
-    3. OpenAI directo.
-
-    La ausencia de una clave o el fallo de un proveedor no impide
-    intentar los siguientes proveedores disponibles.
-    """
-    providers = [
-        ("Gemini", GEMINI_API_KEY, ask_gemini, "GEMINI_API_KEY"),
-        ("OpenRouter", OPENROUTER_API_KEY, ask_openrouter, "OPENROUTER_API_KEY"),
-        ("OpenAI", OPENAI_API_KEY, ask_openai, "OPENAI_API_KEY"),
-    ]
-
+    """Fallback secuencial: Gemini, OpenRouter y OpenAI directo."""
     errors = []
+    providers = (
+        ("Gemini", GEMINI_API_KEY, ask_gemini),
+        ("OpenRouter", OPENROUTER_API_KEY, ask_openrouter),
+        ("OpenAI", OPENAI_API_KEY, ask_openai),
+    )
 
-    for index, (provider_name, api_key, provider_function, key_name) in enumerate(
-        providers
-    ):
+    for index, (provider_name, api_key, provider_function) in enumerate(providers):
         if not api_key:
-            message = (
-                f"{provider_name}: {key_name} no está configurada "
-                "o contiene un valor de ejemplo."
+            errors.append(
+                f"{provider_name}: proveedor no configurado o clave no válida."
             )
-            errors.append(message)
             print(
-                f"[Kurara OS] {message} "
+                f"[Kurara OS] {provider_name} no está configurado. "
                 "Se continúa con el siguiente proveedor."
             )
             continue
@@ -1526,31 +1513,25 @@ def ask_jarvis(prompt, system_prompt=None):
                 prompt,
                 system_prompt=system_prompt,
             )
-            if not answer or not str(answer).strip():
-                raise RuntimeError("El proveedor devolvió una respuesta vacía.")
-            return str(answer).strip(), provider_name
-
+            return answer, provider_name
         except Exception as error:
-            safe_error = redact_provider_error(error)
-            errors.append(f"{provider_name}: {safe_error}")
+            errors.append(
+                f"{provider_name}: {redact_provider_error(error)}"
+            )
             if index < len(providers) - 1:
-                next_provider = providers[index + 1][0]
                 print(
-                    f"[Kurara OS] {provider_name} falló: {safe_error}. "
-                    f"Activando fallback {next_provider}."
-                )
-            else:
-                print(
-                    f"[Kurara OS] {provider_name} falló: {safe_error}."
+                    f"[Kurara OS] {provider_name} falló. "
+                    "Activando el siguiente proveedor de respaldo."
                 )
 
     raise RuntimeError(
-        "No se pudo obtener respuesta de ninguno de los proveedores.\n\n"
-        "Diagnóstico por proveedor:\n"
-        + "\n".join(f"- {item}" for item in errors)
+        "No se pudo obtener respuesta de ningún proveedor. "
+        "Resultado del fallback Gemini → OpenRouter → OpenAI:\n\n"
+        + "\n".join(errors)
     )
 
 
+# ============================================================
 # PERSISTENCIA DE RESPUESTAS
 # ============================================================
 
@@ -1620,6 +1601,40 @@ def process_video_editor_request(consulta):
     response = simulate_github_video_activation(project_name)
     return response, ARTIST_PROVIDER, 0
 
+
+def is_explicit_video_project_activation(consulta):
+    """Solo reconoce órdenes inequívocas de activar un proyecto audiovisual."""
+    text = normalize_text_for_agent_selection(consulta)
+
+    activation = re.search(
+        r"\b(?:activa(?:r)?|inicia(?:r)?|arranca(?:r)?|"
+        r"despierta(?:r)?|ejecuta(?:r)?)\b",
+        text,
+    )
+    if not activation:
+        return False
+
+    project_reference = re.search(
+        r"\b(?:proyecto|workflow|repositorio|pipeline)\b",
+        text,
+    )
+    video_reference = re.search(
+        r"\b(?:video|videos|clip|clips|vod|tiktok|twitch|"
+        r"edicion|multimedia|shorts)\b",
+        text,
+    )
+    known_video_project = re.search(r"\bproyecto\s*2\b", text)
+
+    return bool(
+        (project_reference and video_reference)
+        or known_video_project
+        or re.search(
+            r"\b(?:repositorios|workflow|pipeline)\b.*"
+            r"\b(?:edicion|video|clips|vod|tiktok)\b",
+            text,
+        )
+    )
+
 # ============================================================
 # PROCESAMIENTO PRINCIPAL
 # ============================================================
@@ -1656,7 +1671,10 @@ def process_jarvis_query(consulta):
     # MODO ARTISTA: activación específica de proyectos de vídeo
     # --------------------------------------------------------
 
-    if agent["category"] == "video":
+    if (
+        agent["category"] == "video"
+        and is_explicit_video_project_activation(consulta)
+    ):
         response, provider, tokens_saved = (
             process_video_editor_request(consulta)
         )
@@ -1779,7 +1797,7 @@ def process_jarvis_query(consulta):
     # --------------------------------------------------------
 
     send_telemetry_to_panel(
-        agente=agent["name"],
+            agente=agent["name"],
         consulta=consulta,
         tokens_ahorrados=tokens_saved,
         estado="completado",
@@ -1990,7 +2008,8 @@ def call_kurara_bridge(accion):
             "Cloudflare Worker rechazó la petición: "
             f"HTTP {error.code}: {response_body[:1500]}"
         ) from error
-            except urllib.error.URLError as error:
+
+    except urllib.error.URLError as error:
         raise RuntimeError(
             f"No se pudo conectar con Cloudflare Worker: {error}"
         ) from error
@@ -2228,8 +2247,7 @@ def handle_telegram_command(chat_id, text):
             "Núcleo orquestador desconectado.",
         )
         sys.exit(0)
-
-    if command == "/start":
+            if command == "/start":
         telegram_send_message(
             chat_id,
             "👋 *Kurara OS está activo.*\n\n"
@@ -2532,28 +2550,23 @@ def should_trigger_handoff(start_timestamp):
 
 
 def perform_automatic_handoff(chat_id):
+    """Devuelve True solo si GitHub aceptó el nuevo workflow."""
     try:
         trigger_github_handoff()
-
         print(
             "[Kurara OS] Nuevo workflow de GitHub Actions "
-            "disparado correctamente. Cerrando instancia actual."
+            "disparado correctamente. La instancia actual puede cerrarse."
         )
+        return True
 
     except Exception as error:
         print(
             "[Kurara OS] No se pudo disparar el nuevo workflow "
-            "de GitHub Actions:",
-            error,
+            "de GitHub Actions. La instancia actual seguirá activa "
+            "y volverá a intentarlo:",
+            redact_provider_error(error),
         )
-
-        print(
-            "[Kurara OS] Cerrando igualmente la instancia actual "
-            "para evitar que continúe el bucle antiguo."
-        )
-
-    finally:
-        sys.exit(0)
+        return False
 
 
 # ============================================================
@@ -2610,8 +2623,10 @@ def run_telegram_bot(start_timestamp):
                     process_telegram_callback(callback_query)
 
             if should_trigger_handoff(start_timestamp):
-                perform_automatic_handoff(TELEGRAM_CHAT_ID)
-                sys.exit(0)
+                if perform_automatic_handoff(TELEGRAM_CHAT_ID):
+                    sys.exit(0)
+                time.sleep(60)
+                continue
 
             time.sleep(3)
 
