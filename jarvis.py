@@ -2591,17 +2591,9 @@ def process_telegram_message(message):
         )
         return
 
+    # Primero se genera la respuesta.
     try:
         response = process_jarvis_query(text)
-        response = str(response or "")
-        response = response.replace(r"\*\*", "*")
-        response = response.replace("**", "*")
-
-        telegram_send_message(
-            chat_id,
-            response,
-            parse_mode="Markdown",
-        )
 
     except Exception as error:
         error_text = (
@@ -2620,6 +2612,28 @@ def process_telegram_message(message):
                 "[Kurara OS] Error enviando el error a Telegram:",
                 telegram_error,
             )
+        return
+
+    # Preparar el formato Markdown para Telegram.
+    response = str(response or "")
+    response = response.replace(r"\*\*", "*")
+    response = response.replace("**", "*")
+
+    # Enviar la respuesta por separado.
+    # No enviar otro mensaje si falla esta operación.
+    try:
+        telegram_send_message(
+            chat_id,
+            response,
+            parse_mode="Markdown",
+        )
+
+    except Exception as telegram_error:
+        print(
+            "[Kurara OS] Error enviando la respuesta a Telegram. "
+            "No se reintentará para evitar mensajes duplicados:",
+            telegram_error,
+        )
 
 
 # ============================================================
@@ -2755,7 +2769,9 @@ def perform_automatic_handoff(chat_id):
             redact_provider_error(error),
         )
         return False
-        # ============================================================
+
+
+# ============================================================
 # TELEGRAM BOT LOOP
 # ============================================================
 
