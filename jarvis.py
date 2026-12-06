@@ -1929,6 +1929,74 @@ def process_jarvis_query(consulta):
 # TELEGRAM
 # ============================================================
 
+def telegram_api_call(method, payload):
+    if not TELEGRAM_BOT_TOKEN:
+        raise RuntimeError(
+            "Falta TELEGRAM_BOT_TOKEN."
+        )
+
+    url = (
+        f"{TELEGRAM_API_URL}"
+        f"{TELEGRAM_BOT_TOKEN}/{method}"
+    )
+
+    body = json.dumps(
+        payload,
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=TELEGRAM_REQUEST_TIMEOUT,
+        ) as response:
+            raw = response.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+
+        result = json.loads(raw)
+
+        if not isinstance(result, dict):
+            raise RuntimeError(
+                "Telegram devolvió una respuesta JSON "
+                "que no es un objeto."
+            )
+
+        return result
+
+    except urllib.error.HTTPError as error:
+        response_body = error.read().decode(
+            "utf-8",
+            errors="replace",
+        )
+
+        raise RuntimeError(
+            f"Telegram API ({method}) respondió "
+            f"HTTP {error.code}: {response_body[:1000]}"
+        ) from error
+
+    except urllib.error.URLError as error:
+        raise RuntimeError(
+            f"No se pudo conectar con Telegram ({method}): "
+            f"{error.reason}"
+        ) from error
+
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            f"Telegram devolvió JSON inválido ({method})."
+        ) from error
+
 def telegram_send_message(
     chat_id,
     text,
