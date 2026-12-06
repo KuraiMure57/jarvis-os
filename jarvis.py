@@ -1079,8 +1079,6 @@ def _explicit_mode_from_query(query):
     correction_patterns = [
         r"\ben\s+vez\s+de\b",
         r"\ben\s+lugar\s+de\b",
-        r"\bno\s+quiero\b",
-        r"\bno\s+uses\b",
         r"\bdeberias\s+activar\b",
         r"\bmejor\s+activa\b",
         r"\bquiero\s+que\s+actives\b",
