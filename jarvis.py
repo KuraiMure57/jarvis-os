@@ -2138,7 +2138,7 @@ def execute_bridge_action(chat_id, accion, action_label):
         result = call_kurara_bridge(accion)
         message = result.get("mensaje")
 
-         action_failed = (
+        action_failed = (
             bool(result.get("error"))
             or result.get("success") is False
             or result.get("ok") is False
