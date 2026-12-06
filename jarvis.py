@@ -445,6 +445,35 @@ def get_airtable_field(fields, field_name):
 # IDENTIDAD DINÁMICA
 # ============================================================
 
+def normalize_assistant_name(name):
+    name = str(name or "").strip()
+    name = re.sub(r"\s+", " ", name)
+    name = name.strip(" .,!?:;\"'“”")
+    if not name:
+        return DEFAULT_ASSISTANT_NAME
+    return name[:40]
+
+
+def detect_name_change(consulta):
+    text = str(consulta or "").strip()
+    patterns = [
+        r"\ba partir de ahora te llamarás\s+(.+)",
+        r"\bte llamarás\s+(.+)",
+        r"\bquiero que te llames\s+(.+)",
+        r"\bquiero llamarte\s+(.+)",
+        r"\bvoy a llamarte\s+(.+)",
+        r"\bcambia tu nombre a\s+(.+)",
+        r"\btu nombre será\s+(.+)",
+        r"\btu nombre es\s+(.+)",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            requested_name = normalize_assistant_name(match.group(1))
+            if requested_name != DEFAULT_ASSISTANT_NAME:
+                return requested_name
+    return None
+
 def get_latest_assistant_name(history):
     latest_name = DEFAULT_ASSISTANT_NAME
 
