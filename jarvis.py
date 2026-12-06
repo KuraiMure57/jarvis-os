@@ -606,7 +606,6 @@ def extract_memory_keywords(text):
         if len(word) >= 3 and word not in MEMORY_STOPWORDS
     }
 
-
 def score_memory_relevance(current_query, previous_query, previous_answer):
     current_keywords = extract_memory_keywords(current_query)
     if not current_keywords:
@@ -618,10 +617,12 @@ def score_memory_relevance(current_query, previous_query, previous_answer):
     )
     return len(current_keywords.intersection(previous_keywords))
 
-
 def condense_history(history, current_query=None):
     if not history or not str(current_query or "").strip():
-        return "No existe historial previo relevante."
+        return (
+            "No existe historial previo relevante.",
+            0,
+        )
 
     candidates = []
 
@@ -651,7 +652,8 @@ def condense_history(history, current_query=None):
     if not candidates:
         return (
             "No existe historial previo relacionado con la consulta "
-            "actual. Responde utilizando la consulta actual."
+            "actual. Responde utilizando la consulta actual.",
+            0,
         )
 
     candidates = candidates[-100:]
@@ -667,11 +669,17 @@ def condense_history(history, current_query=None):
             f"Agente: {item['proveedor']}"
         )
 
-    return compress_prompt(
-        "\n\n".join(chunks),
+    original_memory = "\n\n".join(chunks)
+    compressed_memory = compress_prompt(
+        original_memory,
         max_chars=MEMORY_MAX_CHARS,
     )
+    tokens_saved = estimate_tokens_saved(
+        original_memory,
+        compressed_memory,
+    )
 
+    return compressed_memory, tokens_saved
 
 # ============================================================
 # CONOCIMIENTO FIJADO
@@ -838,7 +846,6 @@ def clean_fixed_knowledge_text(prompt):
         cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
-
 def save_fixed_knowledge(prompt, game_name):
     knowledge_text = clean_fixed_knowledge_text(prompt)
     if not knowledge_text:
@@ -883,7 +890,6 @@ def build_analyst_agent_directive():
         "Respeta la arquitectura existente y no elimines "
         "funcionalidades sin autorización."
     )
-
 
 def build_architect_agent_directive():
     # Alias de compatibilidad para código que aún invoque esta función.
