@@ -394,8 +394,42 @@ def airtable_request(method, data=None, params=None):
             f"No se pudo conectar con Airtable: {error}"
         ) from error
 
+def airtable_list_records(params=None):
+    records = []
+    request_params = dict(params or {})
+    request_params["pageSize"] = 100
+
+    while True:
+        response = airtable_request(
+            "GET",
+            params=request_params,
+        )
+
+        page_records = response.get("records", [])
+
+        if not isinstance(page_records, list):
+            raise RuntimeError(
+                "Airtable devolvió un formato de registros inválido."
+            )
+
+        records.extend(page_records)
+
+        offset = response.get("offset")
+        if not offset:
+            break
+
+        if offset == request_params.get("offset"):
+            raise RuntimeError(
+                "Airtable devolvió un offset repetido."
+            )
+
+        request_params["offset"] = offset
+
+    return records
+
 def get_airtable_history():
     response = airtable_request("GET", params={"pageSize": 100})
+    
     records = response.get("records", [])
     clean_records = []
 
