@@ -1353,36 +1353,54 @@ def select_agent(query, history=None):
         build_analyst_agent_directive(),
     )
 
-def get_latest_provider(history):
-    """
-    Obtiene el último modo utilizado desde el historial real.
-    Ignora registros de identidad y conocimiento fijado.
-    """
-    if not history:
-        return None
 
+def get_latest_provider(history=None):
+    """
+    Obtiene el último modo utilizado desde Airtable,
+    consultando únicamente registros con proveedores válidos.
+    """
     valid_providers = {
         ANALYST_PROVIDER,
         ARTIST_PROVIDER,
         FINANCE_PROVIDER,
         GAMING_PROVIDER,
         TECHNICAL_WRITER_PROVIDER,
-        # Compatibilidad con registros anteriores.
         "Kurara (Architect)",
         "Kurara (Video Editor)",
     }
 
-    for record in reversed(history):
-        fields = record.get("fields", {})
-        provider = get_airtable_field(fields, "proveedor")
-        if provider in valid_providers:
-            if provider == "Kurara (Architect)":
-                return ANALYST_PROVIDER
-            if provider == "Kurara (Video Editor)":
-                return ARTIST_PROVIDER
-            return provider
+    formula_parts = [
+        f"{{proveedor}}='{provider}'"
+        for provider in valid_providers
+    ]
 
-    return None
+    records = airtable_list_records(
+        params={
+            "filterByFormula": "OR(" + ",".join(formula_parts) + ")",
+        }
+    )
+
+    records.sort(
+        key=lambda record: str(record.get("createdTime", "")),
+        reverse=True,
+    )
+
+    if not records:
+        return None
+
+    provider = get_airtable_field(
+        records[0].get("fields", {}),
+        "proveedor",
+    )
+
+    if provider == "Kurara (Architect)":
+        return ANALYST_PROVIDER
+
+    if provider == "Kurara (Video Editor)":
+        return ARTIST_PROVIDER
+
+    return provider if provider in valid_providers else None
+
 
 def is_casual_message(query):
     text = normalize_text_for_agent_selection(query).strip()
