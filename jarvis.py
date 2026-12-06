@@ -1131,6 +1131,15 @@ def _explicit_mode_from_query(query):
         if after_activation:
             return min(after_activation)[1]
 
+    # No interpretar como selección una mención negada
+    # cuando no existe otro modo indicado como destino.
+    if re.search(
+        r"\b(?:no quiero|no uses|no actives|"
+        r"no selecciones|evita)\b",
+        text,
+    ):
+        return None
+
     # Si solo se menciona un modo, se considera una selección.
     if len(matches) == 1:
         return next(iter(matches))
