@@ -326,7 +326,7 @@ def send_telemetry_to_panel(
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=3) as response:
             return 200 <= response.status < 300
     except (
         urllib.error.HTTPError,
