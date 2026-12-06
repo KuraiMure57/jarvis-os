@@ -427,10 +427,9 @@ def airtable_list_records(params=None):
 
     return records
 
+
 def get_airtable_history():
-    response = airtable_request("GET", params={"pageSize": 100})
-    
-    records = response.get("records", [])
+    records = airtable_list_records()
     clean_records = []
 
     for record in records:
@@ -454,11 +453,12 @@ def get_airtable_history():
     )
     return clean_records
 
+
 def get_airtable_fixed_knowledge():
-    response = airtable_request("GET", params={"pageSize": 100})
+    records = airtable_list_records()
     knowledge = []
 
-    for record in response.get("records", []):
+    for record in records:
         fields = record.get("fields", {})
         consulta = str(fields.get("consulta", "")).strip()
         respuesta = str(fields.get("respuesta", "")).strip()
