@@ -2223,21 +2223,6 @@ def process_telegram_callback(callback_query):
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
 
-    if callback_id:
-        try:
-            telegram_answer_callback_query(callback_id)
-        except Exception as error:
-            print(
-                "[Kurara OS] No se pudo confirmar callback de Telegram:",
-                error,
-            )
-
-    if chat_id is None or str(chat_id) != str(TELEGRAM_CHAT_ID):
-        print(
-            "[Kurara OS] Callback rechazado: chat_id no autorizado:",
-            chat_id,
-        )
-        return
 
     data = str(callback_query.get("data", "")).strip()
 
@@ -2254,6 +2239,34 @@ def process_telegram_callback(callback_query):
             "estadísticas de TikTok",
         )
 
+    if chat_id is None or str(chat_id) != str(TELEGRAM_CHAT_ID):
+        print(
+            "[Kurara OS] Callback rechazado: chat_id no autorizado:",
+            chat_id,
+        )
+
+        if callback_id:
+            try:
+                telegram_answer_callback_query(
+                    callback_id,
+                    "No autorizado.",
+                )
+            except Exception as error:
+                print(
+                    "[Kurara OS] No se pudo confirmar callback rechazado:",
+                    error,
+                )
+
+        return
+
+    if callback_id:
+        try:
+            telegram_answer_callback_query(callback_id)
+        except Exception as error:
+            print(
+                "[Kurara OS] No se pudo confirmar callback de Telegram:",
+                error,
+            )
 
 # ============================================================
 # TELEGRAM COMMANDS
