@@ -474,19 +474,29 @@ def detect_name_change(consulta):
                 return requested_name
     return None
 
-def get_latest_assistant_name(history):
+def get_latest_assistant_name():
+    response = airtable_request(
+        "GET",
+        params={
+            "pageSize": 100,
+            "filterByFormula": (
+                f"{{consulta}}='{IDENTITY_DIRECTIVE_MARKER}'"
+            ),
+        },
+    )
+    records = response.get("records", [])
+    records.sort(
+        key=lambda record: str(record.get("createdTime", ""))
+    )
     latest_name = DEFAULT_ASSISTANT_NAME
 
-    for record in history:
+    for record in records:
         fields = record.get("fields", {})
-        consulta = get_airtable_field(fields, "consulta")
         respuesta = get_airtable_field(fields, "respuesta")
-
-        if consulta == IDENTITY_DIRECTIVE_MARKER and respuesta:
+        if respuesta:
             latest_name = normalize_assistant_name(respuesta)
 
     return latest_name
-
 
 def build_system_prompt(assistant_name):
     assistant_name = normalize_assistant_name(assistant_name)
