@@ -1695,7 +1695,7 @@ def process_jarvis_query(consulta):
 
     history = get_airtable_history()
 
-    assistant_name = get_latest_assistant_name(history)
+    assistant_name = get_latest_assistant_name()
     requested_name = detect_name_change(consulta)
 
     if requested_name:
