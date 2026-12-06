@@ -797,7 +797,6 @@ def detect_fixed_knowledge_request(prompt):
     ]
     return any(trigger in normalized for trigger in triggers)
 
-
 def extract_game_name(prompt, fixed_knowledge=None):
     normalized = normalize_text_for_agent_selection(prompt)
 
@@ -825,7 +824,6 @@ def extract_game_name(prompt, fixed_knowledge=None):
                 return match.group(1).upper()
 
     return "VIDEOJUEGOS"
-
 
 def clean_fixed_knowledge_text(prompt):
     patterns = [
@@ -865,7 +863,6 @@ def save_fixed_knowledge(prompt, game_name):
     }
     return airtable_request("POST", data=payload)
 
-
 # ============================================================
 # DIRECTIVAS DE LOS CINCO MODOS
 # ============================================================
@@ -893,7 +890,6 @@ def build_architect_agent_directive():
     # Alias de compatibilidad para código que aún invoque esta función.
     return build_analyst_agent_directive()
 
-
 def build_video_editor_directive():
     return (
         "MODO ESPECIALIZADO: KURARA — MODO ARTISTA.\n\n"
@@ -911,7 +907,6 @@ def build_video_editor_directive():
         "Registro de proveedor: Kurara (Artist)."
     )
 
-
 def build_gaming_agent_directive():
     return (
         "MODO ESPECIALIZADO: KURARA — GAMER.\n\n"
@@ -926,7 +921,6 @@ def build_gaming_agent_directive():
         "del juego cuando no dispongas de información suficiente.\n"
         "Registro de proveedor: Kurara (Gaming)."
     )
-
 
 def build_finance_agent_directive():
     return (
@@ -950,7 +944,6 @@ def build_finance_agent_directive():
         "📈, 📉, 🗒, 🗓, 📅, 📌, 📖, 🌟, ✨, ➡️. "
         "No utilices otros emojis dentro del análisis financiero."
     )
-
 
 def build_technical_writer_directive():
     return (
@@ -980,7 +973,6 @@ def build_technical_writer_directive():
         "en el contexto disponible. No simules una búsqueda en una KB."
     )
 
-
 # ============================================================
 # SELECCIÓN DE MODOS
 # ============================================================
@@ -991,7 +983,6 @@ def contains_keyword(text, keywords):
         re.search(rf"\b{re.escape(keyword)}\b", normalized)
         for keyword in keywords
     )
-
 
 def _make_agent(
     category,
@@ -1009,7 +1000,6 @@ def _make_agent(
         "reason": reason,
         "directive": directive,
     }
-
 
 def _explicit_mode_from_query(query):
     """
@@ -1129,6 +1119,7 @@ def _explicit_mode_from_query(query):
         return next(iter(matches))
 
     return None
+    
 def query_requires_technical_agent(query):
     text = normalize_text_for_agent_selection(query)
 
@@ -1165,7 +1156,6 @@ def query_requires_technical_agent(query):
 
     return False
 
-
 def _is_video_request(query):
     text = normalize_text_for_agent_selection(query)
 
@@ -1189,7 +1179,6 @@ def _is_video_request(query):
     ]
 
     return any(re.search(pattern, text) for pattern in audiovisual_patterns)
-
 
 def _is_finance_request(query):
     text = normalize_text_for_agent_selection(query)
@@ -1222,7 +1211,6 @@ def _is_finance_request(query):
 
     return any(re.search(pattern, text) for pattern in finance_patterns)
 
-
 def _is_gaming_request(query):
     text = normalize_text_for_agent_selection(query)
 
@@ -1248,7 +1236,6 @@ def _is_gaming_request(query):
     ]
 
     return any(re.search(pattern, text) for pattern in gaming_patterns)
-
 
 def select_agent(query, history=None):
     """
@@ -1361,7 +1348,6 @@ def select_agent(query, history=None):
         build_analyst_agent_directive(),
     )
 
-
 def get_latest_provider(history):
     """
     Obtiene el último modo utilizado desde el historial real.
@@ -1392,7 +1378,6 @@ def get_latest_provider(history):
             return provider
 
     return None
-
 
 def is_casual_message(query):
     text = normalize_text_for_agent_selection(query).strip()
@@ -1437,7 +1422,6 @@ def build_orchestrator_label(agent):
         f"{agent['short_name']}"
     )
 
-
 def build_orchestrated_prompt(
     consulta,
     agent,
@@ -1470,7 +1454,6 @@ def build_orchestrated_prompt(
     tokens_saved = estimate_tokens_saved(memory, compressed_memory)
 
     return raw_prompt, tokens_saved
-
 
 # ============================================================
 # PROVEEDORES LLM
@@ -1648,7 +1631,6 @@ def simulate_github_video_activation(project_name):
         "No se ha ejecutado una llamada real."
     )
 
-
 def extract_video_project_name(prompt):
     text = str(prompt).strip()
     patterns = [
@@ -1672,16 +1654,24 @@ def extract_video_project_name(prompt):
 
     return "proyecto_de_video"
 
-
 def process_video_editor_request(consulta):
     project_name = extract_video_project_name(consulta)
     response = simulate_github_video_activation(project_name)
     return response, ARTIST_PROVIDER, 0
 
-
 def is_explicit_video_project_activation(consulta):
     """Solo reconoce órdenes inequívocas de activar un proyecto audiovisual."""
     text = normalize_text_for_agent_selection(consulta)
+
+    negative_activation = re.search(
+        r"\b(?:no|nunca|jamas)\b.{0,50}\b"
+        r"(?:activa|activar|actives|actives|inicia|iniciar|"
+        r"inicies|arranca|arrancar|arranques|despierta|"
+        r"despertar|ejecuta|ejecutar|ejecutes)\b",
+        text,
+    )
+    if negative_activation:
+        return False
 
     activation = re.search(
         r"\b(?:activa(?:r)?|inicia(?:r)?|arranca(?:r)?|"
@@ -1711,7 +1701,6 @@ def is_explicit_video_project_activation(consulta):
             text,
         )
     )
-
 
 # ============================================================
 # PROCESAMIENTO PRINCIPAL
