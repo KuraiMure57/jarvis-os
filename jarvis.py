@@ -451,12 +451,12 @@ def get_airtable_history():
 
     return records
 
-
-def get_airtable_fixed_knowledge():
+def get_airtable_fixed_knowledge(provider):
     formula = (
         "AND("
         f"LEFT({{consulta}},LEN('{KNOWLEDGE_PREFIX}'))"
         f"='{KNOWLEDGE_PREFIX}',"
+        f"{{proveedor}}='{provider}',"
         "{respuesta}!=''"
         ")"
     )
@@ -1775,7 +1775,7 @@ def process_jarvis_query(consulta):
 
     previous_provider = get_latest_provider(history)
 
-    fixed_knowledge = get_airtable_fixed_knowledge()
+    fixed_knowledge = get_airtable_fixed_knowledge(agent["provider"])
 
     # --------------------------------------------------------
     # MODO ARTISTA: activación específica de proyectos de vídeo
