@@ -629,6 +629,92 @@ def score_memory_relevance(current_query, previous_query, previous_answer):
     )
     return len(current_keywords.intersection(previous_keywords))
 
+
+def resolve_numbered_option(query, history):
+    """
+    Interpreta una respuesta numérica como la selección
+    de una opción de la última respuesta de Kurara.
+    """
+    normalized_query = normalize_text_for_agent_selection(
+        query
+    ).strip()
+
+    selection_match = re.fullmatch(
+        r"(?:opcion\s*)?(\d{1,2})|"
+        r"(?:la|el)\s+(\d{1,2})",
+        normalized_query,
+    )
+
+    if not selection_match:
+        return query
+
+    selected_number = int(
+        selection_match.group(1)
+        or selection_match.group(2)
+    )
+
+    if selected_number < 1:
+        return query
+
+    latest_response = ""
+
+    for record in reversed(history or []):
+        fields = record.get("fields", {})
+        response = str(
+            get_airtable_field(fields, "respuesta") or ""
+        ).strip()
+
+        if response:
+            latest_response = response
+            break
+
+    if not latest_response:
+        return query
+
+    options = {}
+
+    for line in latest_response.splitlines():
+        option_match = re.match(
+            r"^\s*(?:[-*]\s*)?"
+            r"(?:\*\*)?"
+            r"(\d{1,2})"
+            r"(?:[.)]|\*\*)"
+            r"\s*(?:\*\*)?"
+            r"(.+?)\s*$",
+            line,
+        )
+
+        if not option_match:
+            continue
+
+        number = int(option_match.group(1))
+        description = option_match.group(2).strip()
+
+        if description:
+            options[number] = description
+
+    if len(options) < 2:
+        return query
+
+    selected_option = options.get(selected_number)
+
+    if not selected_option:
+        return query
+
+    return (
+        "SELECCIÓN CONTEXTUAL DE OPCIÓN:\n"
+        "El usuario ha elegido una opción de la última "
+        "lista numerada que tú mismo presentaste.\n"
+        f"Número seleccionado: {selected_number}.\n"
+        f"Opción elegida: {selected_option}\n"
+        "Debes continuar con esta opción y ejecutarla "
+        "o explicar cómo realizarla, según corresponda. "
+        "No vuelvas a preguntar a qué lista se refiere "
+        "el usuario ni solicites una confirmación adicional, "
+        "salvo que la acción requiera autorización por seguridad.\n"
+        f"Mensaje original del usuario: {query}"
+    )
+
 def condense_history(history, current_query=None):
     if not history or not str(current_query or "").strip():
         return (
