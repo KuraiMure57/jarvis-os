@@ -426,32 +426,30 @@ def airtable_list_records(params=None):
 
     return records
 
-
 def get_airtable_history():
-    records = airtable_list_records()
-    clean_records = []
+    formula = (
+        "AND("
+        "{consulta}!='',"
+        f"{{consulta}}!='{IDENTITY_DIRECTIVE_MARKER}',"
+        f"LEFT({{consulta}},LEN('{KNOWLEDGE_PREFIX}'))"
+        f"!='{KNOWLEDGE_PREFIX}'"
+        ")"
+    )
 
-    for record in records:
-        fields = record.get("fields", {})
-        consulta = str(fields.get("consulta", "")).strip()
+    records = airtable_list_records(
+        params={
+            "filterByFormula": formula,
+        }
+    )
 
-        if not consulta:
-            continue
-        if consulta == IDENTITY_DIRECTIVE_MARKER:
-            continue
-        if consulta.startswith(KNOWLEDGE_PREFIX):
-            continue
-
-        clean_records.append(record)
-
-    clean_records.sort(
+    records.sort(
         key=lambda record: (
             not bool(record.get("createdTime")),
             str(record.get("createdTime", "")),
         )
     )
-    return clean_records
 
+    return records
 
 def get_airtable_fixed_knowledge():
     records = airtable_list_records()
