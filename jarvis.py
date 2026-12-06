@@ -1254,7 +1254,6 @@ def _is_gaming_request(query):
         r"\bprime\s+parts\b",
         r"\bducats?\b",
         r"\bprex\b",
-        r"\bwarframe\b",
         r"\bcompanion\b",
         r"\bmontura\b",
     ]
