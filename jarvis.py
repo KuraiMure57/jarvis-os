@@ -2223,22 +2223,7 @@ def process_telegram_callback(callback_query):
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
 
-
-    data = str(callback_query.get("data", "")).strip()
-
-    if data == "activar_p2":
-        execute_bridge_action(
-            chat_id,
-            "ejecutar_p2",
-            "Proyecto 2 (Clips VOD)",
-        )
-    elif data == "ver_stats":
-        execute_bridge_action(
-            chat_id,
-            "estadisticas",
-            "estadísticas de TikTok",
-        )
-
+    # Validar autorización antes de ejecutar cualquier acción.
     if chat_id is None or str(chat_id) != str(TELEGRAM_CHAT_ID):
         print(
             "[Kurara OS] Callback rechazado: chat_id no autorizado:",
@@ -2259,6 +2244,9 @@ def process_telegram_callback(callback_query):
 
         return
 
+    data = str(callback_query.get("data", "")).strip()
+
+    # Confirmar el callback autorizado antes de procesar la acción.
     if callback_id:
         try:
             telegram_answer_callback_query(callback_id)
@@ -2267,6 +2255,26 @@ def process_telegram_callback(callback_query):
                 "[Kurara OS] No se pudo confirmar callback de Telegram:",
                 error,
             )
+
+    if data == "activar_p2":
+        execute_bridge_action(
+            chat_id,
+            "ejecutar_p2",
+            "Proyecto 2 (Clips VOD)",
+        )
+
+    elif data == "ver_stats":
+        execute_bridge_action(
+            chat_id,
+            "estadisticas",
+            "estadísticas de TikTok",
+        )
+
+    else:
+        print(
+            "[Kurara OS] Callback ignorado: acción desconocida:",
+            data,
+        )
 
 # ============================================================
 # TELEGRAM COMMANDS
