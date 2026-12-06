@@ -148,6 +148,7 @@ def redact_provider_error(error):
             message = message.replace(str(secret), "[CLAVE OCULTA]")
     return message[:1200] or error.__class__.__name__
 
+
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
 )
@@ -448,7 +449,7 @@ def get_latest_assistant_name(history):
 
 
 def build_system_prompt(assistant_name):
-        assistant_name = normalize_assistant_name(assistant_name)
+    assistant_name = normalize_assistant_name(assistant_name)
     return (
         f"Tu nombre oficial es {assistant_name}. "
         "Eres Kurara OS, una asistente inteligente, natural y resolutiva. "
@@ -478,7 +479,6 @@ def build_system_prompt(assistant_name):
         "han ejecutado realmente."
     )
 
-
 def save_identity_directive(assistant_name):
     payload = {
         "fields": {
@@ -488,7 +488,6 @@ def save_identity_directive(assistant_name):
         }
     }
     airtable_request("POST", data=payload)
-
 
 # ============================================================
 # NORMALIZACIÓN Y MEMORIA CONVERSACIONAL
@@ -507,7 +506,6 @@ MEMORY_STOPWORDS = {
     "despues", "antes", "aqui", "ahi",
 }
 
-
 def normalize_text_for_agent_selection(text):
     text = str(text).lower()
     replacements = {
@@ -517,7 +515,6 @@ def normalize_text_for_agent_selection(text):
     for original, replacement in replacements.items():
         text = text.replace(original, replacement)
     return text
-
 
 def extract_memory_keywords(text):
     normalized = normalize_text_for_agent_selection(text)
@@ -898,7 +895,7 @@ def build_technical_writer_directive():
         "Si el usuario pregunta por una avería anterior, solicita "
         "los datos necesarios para identificarla si no están presentes "
         "en el contexto disponible. No simules una búsqueda en una KB."
-            )
+    )
 
 
 # ============================================================
@@ -1049,9 +1046,7 @@ def _explicit_mode_from_query(query):
         return next(iter(matches))
 
     return None
-
-
-def query_requires_technical_agent(query):
+    def query_requires_technical_agent(query):
     text = normalize_text_for_agent_selection(query)
 
     industrial_patterns = [
@@ -1347,7 +1342,8 @@ def build_mode_transition_prefix(agent, previous_provider):
 
     label = labels.get(current_provider)
     return f"{label}\n\n" if label else ""
-    
+
+
 # ============================================================
 # ORQUESTADOR
 # ============================================================
@@ -1442,7 +1438,7 @@ def ask_openai(prompt, system_prompt=None):
     response = client.chat.completions.create(
         model=OPENAI_MODEL,
         messages=messages,
-        max_tokens=MAX_TOKENS,
+        max_completion_tokens=MAX_TOKENS,
     )
 
     content = response.choices[0].message.content
@@ -1529,9 +1525,7 @@ def ask_jarvis(prompt, system_prompt=None):
         "Resultado del fallback Gemini → OpenRouter → OpenAI:\n\n"
         + "\n".join(errors)
     )
-
-
-# ============================================================
+    # ============================================================
 # PERSISTENCIA DE RESPUESTAS
 # ============================================================
 
@@ -1635,6 +1629,7 @@ def is_explicit_video_project_activation(consulta):
         )
     )
 
+
 # ============================================================
 # PROCESAMIENTO PRINCIPAL
 # ============================================================
@@ -1662,6 +1657,19 @@ def process_jarvis_query(consulta):
     # otra palabra de la consulta, incluidas las menciones a otros modos.
     agent = select_agent(consulta, history=history)
     agent["query"] = consulta
+
+    # Una activación inequívoca del Proyecto 2 pertenece al modo Artista,
+    # aunque el usuario no escriba expresamente "vídeo" o "TikTok".
+    if is_explicit_video_project_activation(consulta):
+        agent = _make_agent(
+            "video",
+            AGENT_ARTIST,
+            "Artista",
+            ARTIST_PROVIDER,
+            "Se detectó una orden explícita de activación de un proyecto audiovisual.",
+            build_video_editor_directive(),
+        )
+        agent["query"] = consulta
 
     previous_provider = get_latest_provider(history)
 
@@ -1797,7 +1805,7 @@ def process_jarvis_query(consulta):
     # --------------------------------------------------------
 
     send_telemetry_to_panel(
-            agente=agent["name"],
+        agente=agent["name"],
         consulta=consulta,
         tokens_ahorrados=tokens_saved,
         estado="completado",
@@ -2013,9 +2021,7 @@ def call_kurara_bridge(accion):
         raise RuntimeError(
             f"No se pudo conectar con Cloudflare Worker: {error}"
         ) from error
-
-
-def telegram_projects_menu(chat_id):
+        def telegram_projects_menu(chat_id):
     keyboard = {
         "inline_keyboard": [
             [
@@ -2247,7 +2253,8 @@ def handle_telegram_command(chat_id, text):
             "Núcleo orquestador desconectado.",
         )
         sys.exit(0)
-            if command == "/start":
+
+    if command == "/start":
         telegram_send_message(
             chat_id,
             "👋 *Kurara OS está activo.*\n\n"
@@ -2434,6 +2441,7 @@ def process_telegram_message(message):
                 telegram_error,
             )
 
+
 # ============================================================
 # AUTORELEVO ETERNO POR CÓDIGO
 # ============================================================
@@ -2567,9 +2575,7 @@ def perform_automatic_handoff(chat_id):
             redact_provider_error(error),
         )
         return False
-
-
-# ============================================================
+        # ============================================================
 # TELEGRAM BOT LOOP
 # ============================================================
 
