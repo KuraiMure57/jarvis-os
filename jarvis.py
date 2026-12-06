@@ -12,7 +12,6 @@ from dotenv import load_dotenv
 import google.genai as genai
 from openai import OpenAI
 
-
 # ============================================================
 # KURARA OS
 # Núcleo inteligente y orquestador central
@@ -239,7 +238,6 @@ def validate_environment(require_telegram=False):
             + ", ".join(missing)
         )
 
-
 # ============================================================
 # HEADROOM
 # ============================================================
@@ -271,7 +269,6 @@ def estimate_tokens_saved(original_text, compressed_text):
         len(str(original_text)) - len(str(compressed_text)),
     )
     return max(0, saved_characters // 4)
-
 
 # ============================================================
 # TELEMETRÍA N8N
@@ -354,13 +351,11 @@ def get_airtable_url():
         f"{AIRTABLE_BASE_ID}/Table%201"
     )
 
-
 def get_airtable_headers():
     return {
         "Authorization": f"Bearer {AIRTABLE_PERSONAL_ACCESS_TOKEN}",
         "Content-Type": "application/json",
     }
-
 
 def airtable_request(method, data=None, params=None):
     url = get_airtable_url()
@@ -399,7 +394,6 @@ def airtable_request(method, data=None, params=None):
             f"No se pudo conectar con Airtable: {error}"
         ) from error
 
-
 def get_airtable_history():
     response = airtable_request("GET", params={"pageSize": 100})
     records = response.get("records", [])
@@ -426,7 +420,6 @@ def get_airtable_history():
     )
     return clean_records
 
-
 def get_airtable_fixed_knowledge():
     response = airtable_request("GET", params={"pageSize": 100})
     knowledge = []
@@ -444,16 +437,13 @@ def get_airtable_fixed_knowledge():
 
     return knowledge
 
-
 def get_airtable_field(fields, field_name):
     value = fields.get(field_name, "")
     return "" if value is None else str(value).strip()
 
-
 # ============================================================
 # IDENTIDAD DINÁMICA
 # ============================================================
-
 
 def get_latest_assistant_name(history):
     latest_name = DEFAULT_ASSISTANT_NAME
