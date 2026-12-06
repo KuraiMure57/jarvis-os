@@ -1433,6 +1433,7 @@ def build_orchestrated_prompt(
     system_prompt,
     memory,
     fixed_knowledge,
+    memory_tokens_saved=0,
 ):
     prompt_with_memory = build_prompt_with_memory(
         consulta,
@@ -1452,13 +1453,7 @@ def build_orchestrated_prompt(
         f"{prompt_with_memory}"
     )
 
-    compressed_memory = compress_prompt(
-        memory,
-        max_chars=MEMORY_MAX_CHARS,
-    )
-    tokens_saved = estimate_tokens_saved(memory, compressed_memory)
-
-    return raw_prompt, tokens_saved
+    return raw_prompt, max(0, int(memory_tokens_saved))
 
 # ============================================================
 # PROVEEDORES LLM
