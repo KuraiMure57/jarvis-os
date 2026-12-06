@@ -96,9 +96,60 @@ ARCHITECT_PROVIDER = ANALYST_PROVIDER
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+
+def is_valid_api_key(value):
+    """
+    Rechaza claves vacías y valores de ejemplo habituales.
+    No valida el formato del proveedor ni imprime el contenido.
+    """
+    if not value:
+        return False
+
+    normalized = str(value).strip().lower()
+    if not normalized:
+        return False
+
+    placeholders = (
+        "tu_clave", "tu_api_key", "your_api_key", "your-api-key",
+        "api_key_here", "api-key-here", "replace_me", "replace-me",
+        "changeme", "change_me", "placeholder", "example",
+        "xxxxxxxx", "insert_key", "insert_api_key",
+    )
+    return not any(marker in normalized for marker in placeholders)
+
+
+def redact_provider_error(error):
+    """Evita que una excepción del SDK pueda revelar claves configuradas."""
+    message = str(error)
+    for secret in (GEMINI_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY):
+        if secret:
+            message = message.replace(str(secret), "[CLAVE OCULTA]")
+    return message[:1200] or error.__class__.__name__
+
+
+_raw_gemini_api_key = os.getenv("GEMINI_API_KEY")
+_raw_openai_api_key = os.getenv("OPENAI_API_KEY")
+_raw_openrouter_api_key = os.getenv("OPENROUTER_API_KEY")
+
+GEMINI_API_KEY = (
+    _raw_gemini_api_key.strip()
+    if is_valid_api_key(_raw_gemini_api_key)
+    else None
+)
+OPENAI_API_KEY = (
+    _raw_openai_api_key.strip()
+    if is_valid_api_key(_raw_openai_api_key)
+    else None
+)
+OPENROUTER_API_KEY = (
+    _raw_openrouter_api_key.strip()
+    if is_valid_api_key(_raw_openrouter_api_key)
+    else None
+)
+
+del _raw_gemini_api_key
+del _raw_openai_api_key
+del _raw_openrouter_api_key
 
 AIRTABLE_PERSONAL_ACCESS_TOKEN = os.getenv(
     "AIRTABLE_PERSONAL_ACCESS_TOKEN"
@@ -121,10 +172,14 @@ BRIDGE_SECRET = os.getenv("BRIDGE_SECRET")
 def validate_environment(require_telegram=False):
     missing = []
 
-    if not GEMINI_API_KEY and not OPENROUTER_API_KEY:
+    if not any((
+        GEMINI_API_KEY,
+        OPENROUTER_API_KEY,
+        OPENAI_API_KEY,
+    )):
         missing.append(
-            "GEMINI_API_KEY o OPENROUTER_API_KEY "
-            "(al menos uno de los dos)"
+            "GEMINI_API_KEY, OPENROUTER_API_KEY u OPENAI_API_KEY "
+            "(al menos un proveedor válido)"
         )
 
     if not AIRTABLE_PERSONAL_ACCESS_TOKEN:
@@ -404,8 +459,25 @@ def build_system_prompt(assistant_name):
     return (
         f"Tu nombre oficial es {assistant_name}. "
         "Eres Kurara OS, una asistente inteligente, natural y resolutiva. "
+        "Tus cinco modos oficiales son exactamente: "
+        "1) Kurara — Modo Analista, para razonamiento, programación, "
+        "APIs, GitHub, automatizaciones y proyectos generales; "
+        "2) Kurara — Modo Artista, para edición de vídeo, audio, clips, "
+        "Twitch, TikTok y proyectos multimedia; "
+        "3) Kurara — Finance / Broker, para inversiones, mercados, "
+        "acciones, ETF, fondos y análisis financiero; "
+        "4) Kurara — Gamer, para videojuegos, estrategias, builds, "
+        "misiones, farmeo y optimización de recursos; "
+        "5) Kurara — Technical Writer / Documenter, para averías, "
+        "diagnóstico, incidencias, causas raíz, procedimientos, "
+        "manuales y documentación técnica. "
+        "El Orquestador es únicamente el coordinador interno y no es "
+        "un sexto modo. Si el usuario pregunta qué modos tienes, "
+        "enumera estos cinco nombres y sus funciones sin inventar "
+        "categorías adicionales. "
         "El Orquestador y los modos especializados trabajan internamente: "
-        "no expliques su arquitectura ni anuncies tareas internas. "
+        "no expliques su arquitectura ni anuncies tareas internas salvo "
+        "que el usuario pregunte por ello. "
         "Responde de forma humana, clara y directa. "
         "En saludos y conversación cotidiana, evita respuestas "
         "corporativas o encabezados técnicos. "
@@ -696,7 +768,6 @@ def clean_fixed_knowledge_text(prompt):
         cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
-
 def save_fixed_knowledge(prompt, game_name):
     knowledge_text = clean_fixed_knowledge_text(prompt)
     if not knowledge_text:
@@ -720,7 +791,6 @@ def save_fixed_knowledge(prompt, game_name):
     }
     return airtable_request("POST", data=payload)
 
-
 # ============================================================
 # DIRECTIVAS DE LOS CINCO MODOS
 # ============================================================
@@ -743,11 +813,9 @@ def build_analyst_agent_directive():
         "funcionalidades sin autorización."
     )
 
-
 def build_architect_agent_directive():
     # Alias de compatibilidad para código que aún invoque esta función.
     return build_analyst_agent_directive()
-
 
 def build_video_editor_directive():
     return (
@@ -766,7 +834,6 @@ def build_video_editor_directive():
         "Registro de proveedor: Kurara (Artist)."
     )
 
-
 def build_gaming_agent_directive():
     return (
         "MODO ESPECIALIZADO: KURARA — GAMER.\n\n"
@@ -781,7 +848,6 @@ def build_gaming_agent_directive():
         "del juego cuando no dispongas de información suficiente.\n"
         "Registro de proveedor: Kurara (Gaming)."
     )
-
 
 def build_finance_agent_directive():
     return (
@@ -805,7 +871,6 @@ def build_finance_agent_directive():
         "📈, 📉, 🗒, 🗓, 📅, 📌, 📖, 🌟, ✨, ➡️. "
         "No utilices otros emojis dentro del análisis financiero."
     )
-
 
 def build_technical_writer_directive():
     return (
@@ -834,7 +899,6 @@ def build_technical_writer_directive():
         "los datos necesarios para identificarla si no están presentes "
         "en el contexto disponible. No simules una búsqueda en una KB."
     )
-
 
 # ============================================================
 # SELECCIÓN DE MODOS
@@ -926,7 +990,8 @@ def _explicit_mode_from_query(query):
     # de la expresión correctiva es el destino.
     correction_patterns = [
         r"\ben\s+vez\s+de\b",
-        r"\ben\s+lugar\s+de\b",
+    ]
+            r"\ben\s+lugar\s+de\b",
         r"\bno\s+quiero\b",
         r"\bno\s+uses\b",
         r"\bdeberias\s+activar\b",
@@ -1425,46 +1490,67 @@ def ask_openrouter(prompt, system_prompt=None):
 
 
 def ask_jarvis(prompt, system_prompt=None):
+        Fallback secuencial:
+    1. Gemini.
+    2. OpenRouter.
+    3. OpenAI directo.
+
+    La ausencia de una clave o el fallo de un proveedor no impide
+    intentar los siguientes proveedores disponibles.
+    """
+    providers = [
+        ("Gemini", GEMINI_API_KEY, ask_gemini, "GEMINI_API_KEY"),
+        ("OpenRouter", OPENROUTER_API_KEY, ask_openrouter, "OPENROUTER_API_KEY"),
+        ("OpenAI", OPENAI_API_KEY, ask_openai, "OPENAI_API_KEY"),
+    ]
+
     errors = []
 
-    if GEMINI_API_KEY:
-        try:
-            return (
-                ask_gemini(prompt, system_prompt=system_prompt),
-                "Gemini",
+    for index, (provider_name, api_key, provider_function, key_name) in enumerate(
+        providers
+    ):
+        if not api_key:
+            message = (
+                f"{provider_name}: {key_name} no está configurada "
+                "o contiene un valor de ejemplo."
             )
-        except Exception as error:
-            errors.append(f"Gemini: {error}")
+            errors.append(message)
             print(
-                "[Kurara OS] Gemini falló. "
-                "Activando fallback OpenRouter."
+                f"[Kurara OS] {message} "
+                "Se continúa con el siguiente proveedor."
             )
-    else:
-        print(
-            "[Kurara OS] Gemini no está configurado. "
-            "Se utilizará OpenRouter."
-        )
+            continue
 
-    if OPENROUTER_API_KEY:
         try:
-            return (
-                ask_openrouter(prompt, system_prompt=system_prompt),
-                "OpenRouter",
+            answer = provider_function(
+                prompt,
+                system_prompt=system_prompt,
             )
+            if not answer or not str(answer).strip():
+                raise RuntimeError("El proveedor devolvió una respuesta vacía.")
+            return str(answer).strip(), provider_name
+
         except Exception as error:
-            errors.append(f"OpenRouter: {error}")
-    else:
-        errors.append(
-            "OpenRouter: OPENROUTER_API_KEY no está configurada."
-        )
+            safe_error = redact_provider_error(error)
+            errors.append(f"{provider_name}: {safe_error}")
+            if index < len(providers) - 1:
+                next_provider = providers[index + 1][0]
+                print(
+                    f"[Kurara OS] {provider_name} falló: {safe_error}. "
+                    f"Activando fallback {next_provider}."
+                )
+            else:
+                print(
+                    f"[Kurara OS] {provider_name} falló: {safe_error}."
+                )
 
     raise RuntimeError(
-        "No se pudo obtener respuesta de ningún proveedor.\n\n"
-        + "\n".join(errors)
+        "No se pudo obtener respuesta de ninguno de los proveedores.\n\n"
+        "Diagnóstico por proveedor:\n"
+        + "\n".join(f"- {item}" for item in errors)
     )
 
 
-# ============================================================
 # PERSISTENCIA DE RESPUESTAS
 # ============================================================
 
@@ -1904,8 +1990,7 @@ def call_kurara_bridge(accion):
             "Cloudflare Worker rechazó la petición: "
             f"HTTP {error.code}: {response_body[:1500]}"
         ) from error
-
-    except urllib.error.URLError as error:
+            except urllib.error.URLError as error:
         raise RuntimeError(
             f"No se pudo conectar con Cloudflare Worker: {error}"
         ) from error
@@ -2086,8 +2171,9 @@ def telegram_help_message():
         "⚙️ *CAPACIDADES DEL SISTEMA*\n\n"
         "• Orquestación automática entre modos.\n"
         "• Gemini como proveedor principal (si está configurado).\n"
-        "• OpenRouter como proveedor de respaldo.\n"
-        "• Router automático entre proveedores.\n"
+        "• OpenRouter como segundo proveedor de respaldo.\n"
+        "• OpenAI directo como tercer proveedor de respaldo.\n"
+        "• Fallback automático Gemini → OpenRouter → OpenAI.\n"
         "• Memoria persistente mediante Airtable.\n"
         "• Memoria de conocimiento fijado.\n"
         "• Compresión de contexto Headroom.\n"
