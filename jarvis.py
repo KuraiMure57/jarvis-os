@@ -509,16 +509,13 @@ def detect_name_change(consulta):
     return None
 
 def get_latest_assistant_name():
-    response = airtable_request(
-        "GET",
+    records = airtable_list_records(
         params={
-            "pageSize": 100,
             "filterByFormula": (
                 f"{{consulta}}='{IDENTITY_DIRECTIVE_MARKER}'"
             ),
         },
     )
-    records = response.get("records", [])
     records.sort(
         key=lambda record: str(record.get("createdTime", ""))
     )
