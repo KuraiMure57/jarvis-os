@@ -451,8 +451,22 @@ def get_airtable_history():
 
     return records
 
+
 def get_airtable_fixed_knowledge():
-    records = airtable_list_records()
+    formula = (
+        "AND("
+        f"LEFT({{consulta}},LEN('{KNOWLEDGE_PREFIX}'))"
+        f"='{KNOWLEDGE_PREFIX}',"
+        "{respuesta}!=''"
+        ")"
+    )
+
+    records = airtable_list_records(
+        params={
+            "filterByFormula": formula,
+        }
+    )
+
     knowledge = []
 
     for record in records:
@@ -460,7 +474,7 @@ def get_airtable_fixed_knowledge():
         consulta = str(fields.get("consulta", "")).strip()
         respuesta = str(fields.get("respuesta", "")).strip()
 
-        if consulta.startswith(KNOWLEDGE_PREFIX) and respuesta:
+        if consulta and respuesta:
             knowledge.append({
                 "consulta": consulta,
                 "respuesta": respuesta,
