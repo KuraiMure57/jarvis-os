@@ -1935,85 +1935,117 @@ def process_jarvis_query(consulta):
 # TELEGRAM
 # ============================================================
 
-def telegram_api_call(method, payload=None):
-    if not TELEGRAM_BOT_TOKEN:
-        raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN no está configurado."
+
+def process_telegram_message(message):
+    if not isinstance(message, dict):
+        return
+
+    chat = message.get("chat", {})
+    chat_id = chat.get("id")
+
+    if chat_id is None:
+        return
+
+    if str(chat_id) != str(TELEGRAM_CHAT_ID):
+        print(
+            "[Kurara OS] Mensaje rechazado: "
+            "chat_id no autorizado:",
+            chat_id,
+        )
+        return
+
+    text = message.get("text", "")
+    if not text:
+        return
+
+    text = str(text).strip()
+
+    send_telemetry_to_panel(
+        (
+            "telegram_command"
+            if text.startswith("/")
+            else "telegram_message"
+        ),
+        text,
+        chat_id,
+        "Telegram",
+        "received",
+    )
+
+    if text.startswith("/"):
+        handle_telegram_command(chat_id, text)
+        return
+
+    normalized_text = normalize_text_for_agent_selection(text).strip()
+
+    # Estos comandos exactos mantienen el comportamiento original.
+    # No se aplican a frases más largas ni a correcciones de modo.
+    if normalized_text in (
+        "activar proyecto",
+        "activar proyectos",
+    ):
+        telegram_projects_menu(chat_id)
+        return
+
+    if re.fullmatch(
+        r"ejecutar\s+proyecto\s+2",
+        normalized_text,
+    ):
+        execute_bridge_action(
+            chat_id,
+            "ejecutar_p2",
+            "Proyecto 2 (Clips VOD)",
+        )
+        return
+
+    if normalized_text in (
+        "estadistica",
+        "estadisticas",
+        "estadisticas tiktok",
+        "ver estadisticas",
+        "ver estadisticas tiktok",
+    ):
+        execute_bridge_action(
+            chat_id,
+            "estadisticas",
+            "estadísticas de TikTok",
+        )
+        return
+
+    # Primero se genera la respuesta.
+    try:
+        response = process_jarvis_query(text)
+
+    except Exception as error:
+        error_text = (
+            "⚠️ *Error en Kurara OS*\n\n"
+            f"`{str(error)[:3500]}`"
         )
 
-    url = (
-        f"{TELEGRAM_API_URL}"
-        f"{TELEGRAM_BOT_TOKEN}/"
-        f"{method}"
-    )
-
-    body = None
-    if payload is not None:
-        body = json.dumps(
-            payload,
-            ensure_ascii=False,
-        ).encode("utf-8")
-
-    request = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
-    try:
-        with urllib.request.urlopen(
-            request,
-            timeout=TELEGRAM_REQUEST_TIMEOUT,
-        ) as response:
-            raw = response.read().decode("utf-8").strip()
-
-            if not raw:
-                raise RuntimeError(
-                    f"Telegram devolvió una respuesta vacía "
-                    f"al ejecutar {method}."
-                )
-
-            try:
-                result = json.loads(raw)
-            except json.JSONDecodeError as error:
-                raise RuntimeError(
-                    f"Telegram devolvió una respuesta que no es JSON "
-                    f"al ejecutar {method}: {raw[:1000]!r}"
-                ) from error
-
-            if not isinstance(result, dict):
-                raise RuntimeError(
-                    f"Telegram devolvió un JSON inesperado "
-                    f"al ejecutar {method}: {str(result)[:1000]}"
-                )
-
-            if result.get("ok") is False:
-                raise RuntimeError(
-                    f"Telegram rechazó {method}: "
-                    f"{result.get('description', result)}"
-                )
-
-            return result
-
-    except urllib.error.HTTPError as error:
         try:
-            body_text = error.read().decode(
-                "utf-8",
-                errors="replace",
+            telegram_send_message(
+                chat_id,
+                error_text,
+                parse_mode="Markdown",
             )
-        except Exception:
-            body_text = str(error)
+        except Exception as telegram_error:
+            print(
+                "[Kurara OS] Error enviando el error a Telegram:",
+                telegram_error,
+            )
+        return
 
-        raise RuntimeError(
-            f"Error HTTP de Telegram {error.code}: {body_text}"
-        ) from error
+    # Después se envía por separado.
+    # Si falla el envío, no se intenta mandar otro mensaje.
+    try:
+        telegram_send_message(chat_id, response)
 
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            f"No se pudo conectar con Telegram: {error}"
-        ) from error
-
+    except Exception as telegram_error:
+        print(
+            "[Kurara OS] Error enviando la respuesta a Telegram. "
+            "No se reintentará para evitar mensajes duplicados:",
+            telegram_error,
+        )
 
 def telegram_send_message(
     chat_id,
