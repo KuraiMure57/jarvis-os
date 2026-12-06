@@ -1814,7 +1814,7 @@ def process_jarvis_query(consulta):
     # MEMORIA Y CONTEXTO
     # --------------------------------------------------------
 
-    memory = condense_history(
+    memory, memory_tokens_saved = condense_history(
         history,
         current_query=consulta,
     )
@@ -1835,6 +1835,7 @@ def process_jarvis_query(consulta):
         system_prompt,
         memory,
         fixed_context,
+        memory_tokens_saved=memory_tokens_saved,
     )
 
     print(
