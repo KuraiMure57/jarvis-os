@@ -1046,7 +1046,7 @@ def _explicit_mode_from_query(query):
         return next(iter(matches))
 
     return None
-    def query_requires_technical_agent(query):
+def query_requires_technical_agent(query):
     text = normalize_text_for_agent_selection(query)
 
     industrial_patterns = [
@@ -2021,7 +2021,7 @@ def call_kurara_bridge(accion):
         raise RuntimeError(
             f"No se pudo conectar con Cloudflare Worker: {error}"
         ) from error
-        def telegram_projects_menu(chat_id):
+def telegram_projects_menu(chat_id):
     keyboard = {
         "inline_keyboard": [
             [
