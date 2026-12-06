@@ -2699,6 +2699,13 @@ def run_telegram_bot(start_timestamp):
             updates = result.get("result", [])
 
             for update in updates:
+                # Avanzar el offset antes de procesar el update.
+                # Así evitamos que un error provoque su reprocesamiento.
+                offset = (
+                    int(update.get("update_id", 0))
+                    + 1
+                )
+
                 message = update.get("message")
                 if message:
                     process_telegram_message(message)
@@ -2706,12 +2713,6 @@ def run_telegram_bot(start_timestamp):
                 callback_query = update.get("callback_query")
                 if callback_query:
                     process_telegram_callback(callback_query)
-
-                # Confirmar el update solo después de procesarlo.
-                offset = (
-                    int(update.get("update_id", 0))
-                    + 1
-                )
 
             if should_trigger_handoff(start_timestamp):
                 if perform_automatic_handoff(TELEGRAM_CHAT_ID):
