@@ -1371,11 +1371,10 @@ def select_agent(query, history=None):
         build_analyst_agent_directive(),
     )
 
-
 def get_latest_provider(history=None):
     """
-    Obtiene el último modo utilizado desde Airtable,
-    consultando únicamente registros con proveedores válidos.
+    Obtiene el último modo utilizado a partir del historial
+    que ya se ha consultado en Airtable.
     """
     valid_providers = {
         ANALYST_PROVIDER,
@@ -1387,38 +1386,22 @@ def get_latest_provider(history=None):
         "Kurara (Video Editor)",
     }
 
-    formula_parts = [
-        f"{{proveedor}}='{provider}'"
-        for provider in valid_providers
-    ]
+    for record in reversed(history or []):
+        provider = get_airtable_field(
+            record.get("fields", {}),
+            "proveedor",
+        )
 
-    records = airtable_list_records(
-        params={
-            "filterByFormula": "OR(" + ",".join(formula_parts) + ")",
-        }
-    )
+        if provider == "Kurara (Architect)":
+            return ANALYST_PROVIDER
 
-    records.sort(
-        key=lambda record: str(record.get("createdTime", "")),
-        reverse=True,
-    )
+        if provider == "Kurara (Video Editor)":
+            return ARTIST_PROVIDER
 
-    if not records:
-        return None
+        if provider in valid_providers:
+            return provider
 
-    provider = get_airtable_field(
-        records[0].get("fields", {}),
-        "proveedor",
-    )
-
-    if provider == "Kurara (Architect)":
-        return ANALYST_PROVIDER
-
-    if provider == "Kurara (Video Editor)":
-        return ARTIST_PROVIDER
-
-    return provider if provider in valid_providers else None
-
+    return None
 
 def is_casual_message(query):
     text = normalize_text_for_agent_selection(query).strip()
