@@ -2135,9 +2135,14 @@ def execute_bridge_action(chat_id, accion, action_label):
             chat_id,
             f"⏳ Kurara está procesando: {action_label}...",
         )
-
         result = call_kurara_bridge(accion)
         message = result.get("mensaje")
+
+        action_failed = (
+            bool(result.get("error"))
+            or message is None
+            or not str(message).strip()
+        )
 
         if message is None or str(message).strip() == "":
             if result.get("error"):
@@ -2156,8 +2161,9 @@ def execute_bridge_action(chat_id, accion, action_label):
                 accion,
                 chat_id,
                 "Cloudflare Worker",
-                "completed",
+                "error" if action_failed else "completed",
             )
+
         except Exception as telemetry_error:
             print(
                 "[Kurara OS] Error enviando telemetría de bridge:",
