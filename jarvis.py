@@ -1499,7 +1499,10 @@ def ask_gemini(prompt, system_prompt=None):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY no está configurada.")
 
-    client = genai.Client(api_key=GEMINI_API_KEY)
+    client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options={"timeout": 45000},
+    )
 
     contents = prompt
     if system_prompt:
@@ -1526,7 +1529,10 @@ def ask_openai(prompt, system_prompt=None):
     if not OPENAI_API_KEY:
         raise RuntimeError("OPENAI_API_KEY no está configurada.")
 
-    client = OpenAI(api_key=OPENAI_API_KEY)
+    client = OpenAI(
+        api_key=OPENAI_API_KEY,
+        timeout=45.0,
+    )
     messages = []
 
     if system_prompt:
@@ -1556,6 +1562,7 @@ def ask_openrouter(prompt, system_prompt=None):
     client = OpenAI(
         api_key=OPENROUTER_API_KEY,
         base_url="https://openrouter.ai/api/v1",
+        timeout=45.0,
         default_headers={
             "HTTP-Referer": "https://github.com/KuraiMure57/jarvis-os",
             "X-Title": "Kurara OS",
