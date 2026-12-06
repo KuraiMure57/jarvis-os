@@ -1774,7 +1774,11 @@ def process_jarvis_query(consulta):
 
     previous_provider = get_latest_provider(history)
 
-    fixed_knowledge = get_airtable_fixed_knowledge(agent["provider"])
+    fixed_knowledge = (
+        get_airtable_fixed_knowledge(agent["provider"])
+        if agent["category"] == "gaming"
+        else []
+    )
 
     # --------------------------------------------------------
     # MODO ARTISTA: activación específica de proyectos de vídeo
