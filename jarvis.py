@@ -1768,7 +1768,10 @@ def process_jarvis_query(consulta):
 
     # Una activación inequívoca del Proyecto 2 pertenece al modo Artista,
     # aunque el usuario no escriba expresamente "vídeo" o "TikTok".
-    if is_explicit_video_project_activation(consulta):
+    if (
+        is_explicit_video_project_activation(consulta)
+        and _explicit_mode_from_query(consulta) in (None, "artist")
+    ):
         agent = _make_agent(
             "video",
             AGENT_ARTIST,
