@@ -9,6 +9,9 @@ import urllib.parse
 import urllib.request
 
 from dotenv import load_dotenv
+
+load_dotenv()
+
 import google.genai as genai
 from openai import OpenAI
 
@@ -138,8 +141,6 @@ ARCHITECT_PROVIDER = ANALYST_PROVIDER
 # ============================================================
 # ENTORNO
 # ============================================================
-
-load_dotenv()
 
 def is_valid_api_key(value):
     """Rechaza claves vacías y placeholders sin mostrar su contenido."""
