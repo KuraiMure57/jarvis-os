@@ -1,4 +1,3 @@
-
 import json
 import os
 import re
@@ -383,16 +382,15 @@ def get_airtable_history():
     """
     Recupera el historial conversacional.
 
-    Ordena los registros cronológicamente para no depender
-    del orden en el que Airtable devuelva los resultados.
+    Ordena los registros cronológicamente utilizando
+    el metadato createdTime devuelto por Airtable,
+    sin depender de un campo personalizado llamado Created.
     """
 
     response = airtable_request(
         "GET",
         params={
             "pageSize": 100,
-            "sort[0][field]": "Created",
-            "sort[0][direction]": "asc",
         },
     )
 
@@ -417,6 +415,13 @@ def get_airtable_history():
             continue
 
         clean_records.append(record)
+
+    clean_records.sort(
+        key=lambda record: (
+            not bool(record.get("createdTime")),
+            str(record.get("createdTime", "")),
+        )
+    )
 
     return clean_records
 
