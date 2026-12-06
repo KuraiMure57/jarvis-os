@@ -2561,7 +2561,15 @@ def process_telegram_message(message):
 
     try:
         response = process_jarvis_query(text)
-        telegram_send_message(chat_id, response)
+        response = str(response or "")
+        response = response.replace(r"\*\*", "*")
+        response = response.replace("**", "*")
+
+        telegram_send_message(
+            chat_id,
+            response,
+            parse_mode="Markdown",
+        )
 
     except Exception as error:
         error_text = (
