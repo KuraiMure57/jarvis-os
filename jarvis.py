@@ -80,6 +80,53 @@ TECHNICAL_WRITER_PROVIDER = (
     "Kurara (Technical Writer / Documenter)"
 )
 
+# ============================================================
+# CATÁLOGO OFICIAL Y DINÁMICO DE MODOS
+# ============================================================
+
+MODOS_OFICIALES = [
+    {
+        "emoji": "🧠",
+        "nombre": "Kurara — Modo Analista",
+        "descripcion": (
+            "razonamiento, programación, APIs, GitHub, "
+            "automatizaciones y proyectos generales."
+        ),
+    },
+    {
+        "emoji": "🎨",
+        "nombre": "Kurara — Modo Artista",
+        "descripcion": (
+            "edición de vídeo, audio, clips, Twitch, "
+            "TikTok y proyectos multimedia."
+        ),
+    },
+    {
+        "emoji": "📈",
+        "nombre": "Kurara — Broker",
+        "descripcion": (
+            "inversiones, mercados financieros, acciones, "
+            "ETF, fondos y análisis de cartera."
+        ),
+    },
+    {
+        "emoji": "🎮",
+        "nombre": "Kurara — Kurara Gamer",
+        "descripcion": (
+            "videojuegos, estrategias, builds, misiones, "
+            "farmeo y optimización de recursos."
+        ),
+    },
+    {
+        "emoji": "📋",
+        "nombre": "Kurara — Technical Writer / Documenter",
+        "descripcion": (
+            "averías, diagnósticos, incidencias, causas raíz, "
+            "procedimientos, manuales y documentación técnica."
+        ),
+    },
+]
+
 # Alias internos para mantener compatibilidad con funciones antiguas.
 AGENT_VIDEO_EDITOR = AGENT_ARTIST
 AGENT_GAMING = AGENT_GAMER
@@ -89,13 +136,11 @@ VIDEO_EDITOR_PROVIDER = ARTIST_PROVIDER
 GAMING_PROVIDER = GAMING_PROVIDER
 ARCHITECT_PROVIDER = ANALYST_PROVIDER
 
-
 # ============================================================
 # ENTORNO
 # ============================================================
 
 load_dotenv()
-
 
 def is_valid_api_key(value):
     """Rechaza claves vacías y placeholders sin mostrar su contenido."""
@@ -409,34 +454,50 @@ def get_airtable_field(fields, field_name):
 # IDENTIDAD DINÁMICA
 # ============================================================
 
-def normalize_assistant_name(name):
-    name = str(name).strip()
-    name = re.sub(r"\s+", " ", name)
-    name = name.strip(" \t\r\n.,:;!?¿¡\"'`")
+def build_system_prompt(assistant_name):
+    assistant_name = normalize_assistant_name(assistant_name)
 
-    if not name:
-        return DEFAULT_ASSISTANT_NAME
-    return name[:60].rstrip()
+    modos_texto = "\n".join(
+        f"{i}. {modo['emoji']} **{modo['nombre']}**: "
+        f"{modo['descripcion']}"
+        for i, modo in enumerate(MODOS_OFICIALES, start=1)
+    )
 
+    return (
+        f"Tu nombre oficial es {assistant_name}. "
+        "Eres Kurara OS, una asistente inteligente, natural y resolutiva. "
 
-def detect_name_change(prompt):
-    patterns = [
-        r"\bcambia\s+tu\s+nombre\s+a\s+(.+)$",
-        r"\bahora\s+te\s+llamas\s+(.+)$",
-        r"\bll[aá]mate\s+(.+)$",
-    ]
+        "Tus modos oficiales son los que aparecen en el siguiente "
+        "catálogo dinámico. Debes respetar sus nombres, emojis, "
+        "funciones y orden:\n\n"
+        f"{modos_texto}\n\n"
 
-    for pattern in patterns:
-        match = re.search(pattern, str(prompt).strip(), re.IGNORECASE)
-        if match:
-            return normalize_assistant_name(match.group(1))
+        "Si el usuario pregunta qué modos tienes, cuáles son tus modos "
+        "o solicita una lista de tus capacidades, presenta todos los "
+        "modos del catálogo. "
 
-    return None
+        "La presentación debe utilizar numeración automática y "
+        "consecutiva, el emoji identificativo, el nombre en negrita, "
+        "dos puntos y una descripción breve de cada modo. "
 
+        "No limites la numeración a cinco modos. Si se añade un nuevo "
+        "modo al catálogo, debe aparecer automáticamente en la posición "
+        "que le corresponda, sin mantener listas antiguas ni omitirlo. "
 
-def get_latest_assistant_name(history):
-    latest_name = DEFAULT_ASSISTANT_NAME
+        "El Orquestador es únicamente el coordinador interno y no es "
+        "un modo adicional. No lo presentes como un modo oficial. "
 
+        "El Orquestador y los modos especializados trabajan internamente: "
+        "no expliques su arquitectura ni anuncies tareas internas salvo "
+        "que el usuario pregunte por ello. "
+
+        "Responde de forma humana, clara y directa. "
+        "En saludos y conversaciones cotidianas, evita respuestas "
+        "corporativas o encabezados técnicos. "
+
+        "No afirmes haber ejecutado operaciones externas si no se han "
+        "ejecutado realmente."
+    )
     for record in history:
         fields = record.get("fields", {})
         consulta = get_airtable_field(fields, "consulta")
