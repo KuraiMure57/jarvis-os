@@ -1,14 +1,17 @@
-
 name: Kurara OS - Motor Eterno
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 */5 * * *"
+    - cron: "0 */6 * * *"
+
+permissions:
+  actions: write
+  contents: read
 
 concurrency:
   group: kurara-os-singleton
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   run-jarvis:
@@ -41,6 +44,8 @@ jobs:
           N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
           KURARA_BRIDGE_URL: ${{ secrets.KURARA_BRIDGE_URL }}
           BRIDGE_SECRET: ${{ secrets.BRIDGE_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KURARA_WORKFLOW_FILE: run_jarvis.yml
           PYTHONUNBUFFERED: "1"
         run: |
           echo "=============================================="
