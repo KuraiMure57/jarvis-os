@@ -2182,8 +2182,22 @@ def telegram_send_message(
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
 
-    return telegram_api_call("sendMessage", payload)
+    try:
+        return telegram_api_call("sendMessage", payload)
 
+    except RuntimeError as error:
+        if (
+            parse_mode
+            and "can't parse entities" in str(error).lower()
+        ):
+            payload.pop("parse_mode", None)
+            print(
+                "[Kurara OS] Error de formato Markdown en Telegram. "
+                "Reintentando el mensaje como texto plano."
+            )
+            return telegram_api_call("sendMessage", payload)
+
+        raise
 
 def call_kurara_bridge(accion):
     bridge_url = (
@@ -3144,23 +3158,32 @@ def run_telegram_bot(start_timestamp):
             updates = result.get("result", [])
 
             for update in updates:
-                message = update.get("message")
-                if message:
-                    process_telegram_message(message)
+                update_id = update.get("update_id")
 
-                callback_query = update.get("callback_query")
-                if callback_query:
-                    process_telegram_callback(callback_query)
+                try:
+                    message = update.get("message")
+                    if message:
+                        process_telegram_message(message)
 
-                # Confirmar el update solo después de procesarlo.
-                offset = (
-                    int(update.get("update_id", 0))
-                    + 1
-                )
+                    callback_query = update.get("callback_query")
+                    if callback_query:
+                        process_telegram_callback(callback_query)
+
+                except Exception as error:
+                    print(
+                        "[Kurara OS] Error procesando update "
+                        f"{update_id}:",
+                        error,
+                    )
+
+                finally:
+                    if update_id is not None:
+                        offset = int(update_id) + 1
 
             if should_trigger_handoff(start_timestamp):
                 if perform_automatic_handoff(TELEGRAM_CHAT_ID):
                     sys.exit(0)
+
                 time.sleep(60)
                 continue
 
