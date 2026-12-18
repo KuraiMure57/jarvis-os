@@ -8,6 +8,8 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
+import hashlib
+import hmac
 
 from dotenv import load_dotenv
 
@@ -47,7 +49,6 @@ PROJECTS_APPROVALS = {}
 PROJECT_ACTION_ALLOWLIST = {
     "ejecutar_p2",
     "estadisticas",
-    "publicar_tiktok",
 }
 PROJECT_EXECUTABLE_STATES = {"activo"}
 
@@ -2199,7 +2200,7 @@ def telegram_send_message(
 
         raise
 
-def call_kurara_bridge(accion):
+def call_kurara_bridge(accion, approval_context=None):
     bridge_url = (
         KURARA_BRIDGE_URL
         or os.getenv("KURARA_BRIDGE_URL")
@@ -2429,7 +2430,7 @@ def create_project_approval(chat_id, project, action):
     fields = project_fields(project)
     project_id = str(fields.get("id_proyecto", "")).strip()
     name = str(fields.get("nombre") or project_id).strip()
-    token = secrets.token_hex(4)
+    token = secrets.token_hex(16)
     PROJECTS_APPROVALS[token] = {
         "chat_id": str(chat_id),
         "record_id": str(project.get("id", "")),
