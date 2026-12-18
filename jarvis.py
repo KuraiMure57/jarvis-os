@@ -2091,7 +2091,6 @@ def process_jarvis_query(consulta):
         + response
     )
 
-
 # ============================================================
 # TELEGRAM
 # ============================================================
@@ -2226,6 +2225,64 @@ def call_kurara_bridge(accion, approval_context=None):
         )
 
     payload = {"accion": str(accion)}
+
+    if approval_context is not None:
+        if not isinstance(approval_context, dict):
+            raise RuntimeError(
+                "El contexto de aprobación debe ser un diccionario."
+            )
+
+        required_fields = (
+            "approvalId",
+            "projectId",
+            "projectRecordId",
+            "approvedAt",
+            "chatId",
+            "action",
+        )
+
+        missing_fields = [
+            field
+            for field in required_fields
+            if field not in approval_context
+            or approval_context[field] is None
+            or str(approval_context[field]).strip() == ""
+        ]
+
+        if missing_fields:
+            raise RuntimeError(
+                "El contexto de aprobación está incompleto. "
+                "Faltan campos: "
+                + ", ".join(missing_fields)
+            )
+
+        if str(approval_context["action"]) != str(accion):
+            raise RuntimeError(
+                "La acción del contexto de aprobación no coincide "
+                "con la acción solicitada."
+            )
+
+        approval = {
+            field: approval_context[field]
+            for field in required_fields
+        }
+
+        canonical = json.dumps(
+            approval,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+
+        approval_signature = hmac.new(
+            bridge_secret.encode("utf-8"),
+            canonical,
+            hashlib.sha256,
+        ).hexdigest()
+
+        payload["approval"] = approval
+        payload["approvalSignature"] = approval_signature
+
     body = json.dumps(
         payload,
         ensure_ascii=False,
@@ -2296,6 +2353,7 @@ def call_kurara_bridge(accion, approval_context=None):
         raise RuntimeError(
             f"No se pudo conectar con Cloudflare Worker: {error}"
         ) from error
+        
 def project_fields(record):
     fields = record.get("fields", {}) if isinstance(record, dict) else {}
     return fields if isinstance(fields, dict) else {}
@@ -2431,19 +2489,23 @@ def create_project_approval(chat_id, project, action):
     project_id = str(fields.get("id_proyecto", "")).strip()
     name = str(fields.get("nombre") or project_id).strip()
     token = secrets.token_hex(16)
+
     PROJECTS_APPROVALS[token] = {
+        "approval_id": token,
         "chat_id": str(chat_id),
         "record_id": str(project.get("id", "")),
         "project_id": project_id,
-        "action": action,
+        "action": str(action),
         "created_at": time.time(),
     }
+
     keyboard = {
         "inline_keyboard": [[
             {"text": "✅ Confirmar ejecución", "callback_data": f"project:approve:{token}"},
             {"text": "❌ Cancelar", "callback_data": f"project:cancel:{token}"},
         ]]
     }
+
     return telegram_send_message(
         chat_id,
         "⚠️ *Confirmación necesaria*\n\n"
@@ -2492,20 +2554,79 @@ def telegram_answer_callback_query(
         payload["text"] = str(text)[:180]
     return telegram_api_call("answerCallbackQuery", payload)
 
-
-def execute_bridge_action(chat_id, accion, action_label, project_record_id=None):
+def execute_bridge_action(
+    chat_id,
+    accion,
+    action_label,
+    project_record_id=None,
+    approval_context=None,
+):
     if accion not in PROJECT_ACTION_ALLOWLIST or not project_record_id:
         raise RuntimeError(
             "Acción bloqueada: debe proceder de un proyecto autorizado "
             "y de una aprobación específica de Telegram."
         )
 
+    if not isinstance(approval_context, dict):
+        raise RuntimeError(
+            "Acción bloqueada: falta el contexto de aprobación de Telegram."
+        )
+
+    approval_id = str(
+        approval_context.get("approval_id", "")
+    ).strip()
+    approved_chat_id = str(
+        approval_context.get("chat_id", "")
+    ).strip()
+    approved_record_id = str(
+        approval_context.get("record_id", "")
+    ).strip()
+    approved_project_id = str(
+        approval_context.get("project_id", "")
+    ).strip()
+    approved_action = str(
+        approval_context.get("action", "")
+    ).strip()
+
+    if not all((
+        approval_id,
+        approved_chat_id,
+        approved_record_id,
+        approved_project_id,
+        approved_action,
+    )):
+        raise RuntimeError(
+            "Acción bloqueada: el contexto de aprobación está incompleto."
+        )
+
+    if (
+        approved_chat_id != str(chat_id)
+        or approved_record_id != str(project_record_id)
+        or approved_action != str(accion)
+    ):
+        raise RuntimeError(
+            "Acción bloqueada: la aprobación no coincide con el chat, "
+            "el proyecto o la acción solicitada."
+        )
+
+    bridge_approval_context = {
+        "approvalId": approval_id,
+        "projectId": approved_project_id,
+        "projectRecordId": approved_record_id,
+        "approvedAt": int(time.time()),
+        "chatId": approved_chat_id,
+        "action": approved_action,
+    }
+
     try:
         telegram_send_message(
             chat_id,
             f"⏳ Kurara está procesando: {action_label}...",
         )
-        result = call_kurara_bridge(accion)
+        result = call_kurara_bridge(
+            accion,
+            approval_context=bridge_approval_context,
+        )
         message = result.get("mensaje")
 
         action_failed = (
@@ -2596,7 +2717,6 @@ def execute_bridge_action(chat_id, accion, action_label, project_record_id=None)
                 file=sys.stderr,
             )
 
-
 def process_telegram_callback(callback_query):
     if not isinstance(callback_query, dict):
         return
@@ -2605,6 +2725,7 @@ def process_telegram_callback(callback_query):
     message = callback_query.get("message") or {}
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
+
     if chat_id is None or str(chat_id) != str(TELEGRAM_CHAT_ID):
         if callback_id:
             try:
@@ -2614,6 +2735,7 @@ def process_telegram_callback(callback_query):
         return
 
     data = str(callback_query.get("data", "")).strip()
+
     if callback_id:
         try:
             telegram_answer_callback_query(callback_id)
@@ -2624,81 +2746,152 @@ def process_telegram_callback(callback_query):
         # Compatibilidad segura: nunca ejecuta directamente.
         telegram_projects_menu(chat_id)
         return
+
     if data == "ver_stats":
         telegram_projects_menu(chat_id)
         return
 
     parts = data.split(":")
+
     if len(parts) == 3 and parts[:2] == ["project", "view"]:
         try:
             project = get_project_by_record_id(parts[2])
         except Exception as error:
-            telegram_send_message(chat_id, f"⚠️ No se pudo verificar el proyecto en Airtable: {str(error)[:500]}")
+            telegram_send_message(
+                chat_id,
+                f"⚠️ No se pudo verificar el proyecto en Airtable: {str(error)[:500]}"
+            )
             return
+
         if not project:
-            telegram_send_message(chat_id, "⚠️ El proyecto ya no existe en Airtable.")
+            telegram_send_message(
+                chat_id,
+                "⚠️ El proyecto ya no existe en Airtable."
+            )
             return
+
         telegram_project_actions_menu(chat_id, project)
         return
 
     if len(parts) == 4 and parts[:2] == ["project", "request"]:
         project_id, action = parts[2], parts[3]
+
         if action not in PROJECT_ACTION_ALLOWLIST:
             telegram_send_message(chat_id, "⛔ Acción no permitida.")
             return
+
         try:
-            project = next((p for p in get_airtable_projects() if str(project_fields(p).get("id_proyecto", "")) == project_id), None)
+            project = next(
+                (
+                    p for p in get_airtable_projects()
+                    if str(
+                        project_fields(p).get("id_proyecto", "")
+                    ) == project_id
+                ),
+                None,
+            )
         except Exception as error:
-            telegram_send_message(chat_id, f"⚠️ Airtable no está disponible. No se ejecutará nada: {str(error)[:400]}")
+            telegram_send_message(
+                chat_id,
+                f"⚠️ Airtable no está disponible. No se ejecutará nada: {str(error)[:400]}"
+            )
             return
-        if not project or not project_is_executable(project) or action not in get_project_actions(project):
-            telegram_send_message(chat_id, "⛔ El proyecto, su estado o esa acción no están autorizados en Airtable.")
+
+        if (
+            not project
+            or not project_is_executable(project)
+            or action not in get_project_actions(project)
+        ):
+            telegram_send_message(
+                chat_id,
+                "⛔ El proyecto, su estado o esa acción no están autorizados en Airtable."
+            )
             return
+
         create_project_approval(chat_id, project, action)
         return
 
-    if len(parts) == 3 and parts[0] == "project" and parts[1] in ("approve", "cancel"):
+    if (
+        len(parts) == 3
+        and parts[0] == "project"
+        and parts[1] in ("approve", "cancel")
+    ):
         token = parts[2]
         pending = PROJECTS_APPROVALS.get(token)
-        if not pending or pending.get("chat_id") != str(chat_id):
-            telegram_send_message(chat_id, "⚠️ Esta aprobación ya no existe, ha caducado o no pertenece a este chat. Vuelve a solicitarla.")
+
+        if (
+            not pending
+            or pending.get("chat_id") != str(chat_id)
+            or pending.get("approval_id") != token
+        ):
+            telegram_send_message(
+                chat_id,
+                "⚠️ Esta aprobación ya no existe, ha caducado o no pertenece a este chat. Vuelve a solicitarla."
+            )
             return
+
         if parts[1] == "cancel":
             PROJECTS_APPROVALS.pop(token, None)
-            telegram_send_message(chat_id, "❎ Ejecución cancelada. No se ha enviado ninguna acción.")
+            telegram_send_message(
+                chat_id,
+                "❎ Ejecución cancelada. No se ha enviado ninguna acción."
+            )
             return
+
         if time.time() - pending.get("created_at", 0) > 600:
             PROJECTS_APPROVALS.pop(token, None)
-            telegram_send_message(chat_id, "⌛ La aprobación ha caducado. Solicita la acción de nuevo.")
+            telegram_send_message(
+                chat_id,
+                "⌛ La aprobación ha caducado. Solicita la acción de nuevo."
+            )
             return
 
         # Consumir el token antes de cualquier operación para impedir reutilización.
         PROJECTS_APPROVALS.pop(token, None)
+
         try:
             project = get_project_by_record_id(pending["record_id"])
+
             if (
                 not project
                 or not project_is_executable(project)
                 or pending["action"] not in get_project_actions(project)
                 or pending["action"] not in PROJECT_ACTION_ALLOWLIST
             ):
-                raise RuntimeError("El proyecto o la acción ya no cumplen los permisos de Airtable.")
+                raise RuntimeError(
+                    "El proyecto o la acción ya no cumplen los permisos de Airtable."
+                )
+
             fields = project_fields(project)
-            channel = normalize_text_for_agent_selection(str(fields.get("canal_ejecucion", ""))).strip()
+            channel = normalize_text_for_agent_selection(
+                str(fields.get("canal_ejecucion", ""))
+            ).strip()
+
             if channel != "cloudflare_bridge":
-                raise RuntimeError("Canal de ejecución no compatible o no autorizado.")
+                raise RuntimeError(
+                    "Canal de ejecución no compatible o no autorizado."
+                )
+
             execute_bridge_action(
                 chat_id,
                 pending["action"],
-                f"{fields.get('nombre', pending['project_id'])} — {project_action_label(pending['action'])}",
+                (
+                    f"{fields.get('nombre', pending['project_id'])} "
+                    f"— {project_action_label(pending['action'])}"
+                ),
                 project_record_id=project.get("id"),
+                approval_context=pending,
             )
+
         except Exception as error:
-            telegram_send_message(chat_id, f"⛔ Ejecución bloqueada: {str(error)[:700]}")
+            telegram_send_message(
+                chat_id,
+                f"⛔ Ejecución bloqueada: {str(error)[:700]}"
+            )
+
         return
 
     print("[Kurara OS] Callback ignorado:", data)
-
 
 # ============================================================
 # TELEGRAM COMMANDS
