@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import secrets
 import sys
 import time
 import traceback
@@ -37,6 +38,18 @@ FIXED_KNOWLEDGE_MAX_CHARS = 1800
 FIXED_KNOWLEDGE_MAX_RECORDS = 5
 
 AIRTABLE_TABLE = "Table 1"
+AIRTABLE_PROJECTS_TABLE_ID = os.getenv(
+    "AIRTABLE_PROJECTS_TABLE_ID",
+    "tbl80YHKpHREoA4Z9",
+)
+
+PROJECTS_APPROVALS = {}
+PROJECT_ACTION_ALLOWLIST = {
+    "ejecutar_p2",
+    "estadisticas",
+    "publicar_tiktok",
+}
+PROJECT_EXECUTABLE_STATES = {"activo"}
 
 TELEGRAM_POLL_TIMEOUT = 30
 TELEGRAM_REQUEST_TIMEOUT = 60
@@ -392,6 +405,66 @@ def airtable_request(method, data=None, params=None):
         raise RuntimeError(
             f"No se pudo conectar con Airtable: {error}"
         ) from error
+
+def airtable_projects_request(method="GET", record_id=None, data=None, params=None):
+    if not AIRTABLE_BASE_ID or not AIRTABLE_PERSONAL_ACCESS_TOKEN:
+        raise RuntimeError("Airtable no está configurado.")
+
+    table_path = urllib.parse.quote(str(AIRTABLE_PROJECTS_TABLE_ID), safe="")
+    url = f"https://api.airtable.com/v0/{AIRTABLE_BASE_ID}/{table_path}"
+    if record_id:
+        url += "/" + urllib.parse.quote(str(record_id), safe="")
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+
+    body = None
+    if data is not None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers=get_airtable_headers(),
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"Error HTTP de Airtable (Proyectos) {error.code}: {detail[:1200]}"
+        ) from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(
+            f"No se pudo conectar con Airtable (Proyectos): {error}"
+        ) from error
+
+def get_airtable_projects():
+    records = []
+    params = {"pageSize": 100}
+    while True:
+        response = airtable_projects_request("GET", params=params)
+        page = response.get("records", [])
+        if not isinstance(page, list):
+            raise RuntimeError("Airtable Proyectos devolvió registros inválidos.")
+        records.extend(page)
+        offset = response.get("offset")
+        if not offset:
+            break
+        if offset == params.get("offset"):
+            raise RuntimeError("Airtable Proyectos devolvió un offset repetido.")
+        params["offset"] = offset
+    return records
+
+def update_project_last_execution(record_id):
+    timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return airtable_projects_request(
+        "PATCH",
+        record_id=record_id,
+        data={"fields": {"ultima_ejecucion": timestamp}},
+    )
 
 def airtable_list_records(params=None):
     records = []
@@ -1004,9 +1077,10 @@ def build_video_editor_directive():
         "'activar', 'activa', 'proyecto' o 'proyectos' por sí solas "
         "no significan que la petición sea audiovisual.\n\n"
         "Cuando corresponda al flujo de activación de proyectos "
-        "de vídeo, identifica el proyecto y utiliza la simulación "
-        "existente de GitHub. No afirmes que se ha ejecutado una "
-        "llamada real a GitHub si no se ha realizado.\n"
+        "de vídeo, identifica el proyecto y deriva la selección "
+        "al registro dinámico de Airtable. La ejecución requiere "
+        "una aprobación explícita en Telegram. No simules ni afirmes "
+        "acciones externas que no se hayan ejecutado.\n"
         "Registro de proveedor: Kurara (Artist)."
     )
 
@@ -1767,8 +1841,14 @@ def extract_video_project_name(prompt):
     return "proyecto_de_video"
 
 def process_video_editor_request(consulta):
-    project_name = extract_video_project_name(consulta)
-    response = simulate_github_video_activation(project_name)
+    # La activación real se gestiona desde Telegram mediante Airtable,
+    # selección del proyecto y aprobación específica. Esta función
+    # heredada ya no simula ni dispara workflows.
+    response = (
+        "Para activar un proyecto audiovisual, abre /proyectos en Telegram. "
+        "Kurara consultará el registro de Airtable y solicitará aprobación "
+        "antes de ejecutar una acción autorizada. No se ha ejecutado nada."
+    )
     return response, ARTIST_PROVIDER, 0
 
 def is_explicit_video_project_activation(consulta):
@@ -2201,31 +2281,191 @@ def call_kurara_bridge(accion):
         raise RuntimeError(
             f"No se pudo conectar con Cloudflare Worker: {error}"
         ) from error
-def telegram_projects_menu(chat_id):
-    keyboard = {
-        "inline_keyboard": [
-            [
-                {
-                    "text": "🎬 Proyecto 2 (Clips VOD)",
-                    "callback_data": "activar_p2",
-                }
-            ],
-            [
-                {
-                    "text": "📊 Estadísticas TikTok",
-                    "callback_data": "ver_stats",
-                }
-            ],
-        ]
-    }
+def project_fields(record):
+    fields = record.get("fields", {}) if isinstance(record, dict) else {}
+    return fields if isinstance(fields, dict) else {}
 
+def get_project_actions(project):
+    fields = project_fields(project)
+    raw = str(fields.get("accion_destino", "")).strip()
+    if not raw:
+        return []
+
+    # El prefijo descriptivo del Worker no es una acción ejecutable.
+    if ":" in raw:
+        prefix, raw = raw.split(":", 1)
+        if prefix.strip().lower() not in ("kurara-bridge", "cloudflare-bridge"):
+            return []
+
+    actions = []
+    for item in re.split(r"[,;\n]+", raw):
+        action = item.strip().lower()
+        if action in PROJECT_ACTION_ALLOWLIST and action not in actions:
+            actions.append(action)
+    return actions
+
+def get_project_by_record_id(record_id):
+    for record in get_airtable_projects():
+        fields = project_fields(record)
+        if (
+            str(record.get("id", "")) == str(record_id)
+            or str(fields.get("id_proyecto", "")) == str(record_id)
+        ):
+            return record
+    return None
+
+def project_is_executable(project):
+    fields = project_fields(project)
+    state = normalize_text_for_agent_selection(
+        str(fields.get("estado", ""))
+    ).strip()
+    channel = normalize_text_for_agent_selection(
+        str(fields.get("canal_ejecucion", ""))
+    ).strip()
+    permission = normalize_text_for_agent_selection(
+        str(fields.get("nivel_permiso", ""))
+    ).strip()
+    return (
+        state in PROJECT_EXECUTABLE_STATES
+        and channel == "cloudflare_bridge"
+        and permission == "requiere_aprobacion"
+        and bool(get_project_actions(project))
+    )
+
+def project_action_label(action):
+    return {
+        "ejecutar_p2": "procesar VOD y generar clips",
+        "estadisticas": "consultar estadísticas de TikTok",
+        "publicar_tiktok": "publicar en TikTok",
+    }.get(action, action)
+
+def telegram_projects_menu(chat_id):
+    try:
+        projects = get_airtable_projects()
+    except Exception as error:
+        print("[Kurara OS] No se pudo leer Airtable Proyectos:", error)
+        return telegram_send_message(
+            chat_id,
+            "⚠️ No puedo consultar el registro de proyectos en Airtable. "
+            "Por seguridad, no ejecutaré ningún proyecto ni usaré destinos alternativos.",
+        )
+
+    rows = []
+    descriptions = []
+    for project in projects:
+        fields = project_fields(project)
+        name = str(fields.get("nombre") or fields.get("id_proyecto") or "Proyecto sin nombre").strip()
+        project_id = str(fields.get("id_proyecto", "")).strip()
+        state = str(fields.get("estado", "sin estado")).strip()
+        if not project_id:
+            continue
+        if project_is_executable(project):
+            rows.append([{
+                "text": f"🟢 {name[:45]}",
+                "callback_data": f"project:view:{project_id}"[:64],
+            }])
+        else:
+            descriptions.append(f"• {name}: {state} (no ejecutable)")
+
+    if not rows:
+        return telegram_send_message(
+            chat_id,
+            "🧭 *Centro de proyectos de Kurara*\n\n"
+            "No hay proyectos activos que cumplan los permisos y canales de ejecución configurados.",
+            parse_mode="Markdown",
+        )
+
+    text = (
+        "🧭 *Centro de proyectos de Kurara*\n\n"
+        "Selecciona un proyecto. La ejecución siempre requerirá una confirmación específica."
+    )
+    if descriptions:
+        text += "\n\n*Otros registros:*\n" + "\n".join(descriptions[:8])
+    return telegram_send_message(
+        chat_id, text, parse_mode="Markdown",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+def telegram_project_actions_menu(chat_id, project):
+    fields = project_fields(project)
+    project_id = str(fields.get("id_proyecto", "")).strip()
+    name = str(fields.get("nombre") or project_id).strip()
+    if not project_is_executable(project):
+        return telegram_send_message(
+            chat_id,
+            f"⛔ El proyecto *{name}* no está autorizado para ejecutarse. "
+            "Comprueba estado, canal y permisos en Airtable.",
+            parse_mode="Markdown",
+        )
+
+    rows = []
+    for action in get_project_actions(project):
+        rows.append([{
+            "text": project_action_label(action),
+            "callback_data": f"project:request:{project_id}:{action}"[:64],
+        }])
     return telegram_send_message(
         chat_id,
-        "🧭 *Centro de proyectos de Kurara*\n\n"
-        "Selecciona la acción que quieres ejecutar:",
+        f"📁 *{name}*\n\nSelecciona la acción concreta. Después te pediré confirmación antes de ejecutarla.",
+        parse_mode="Markdown",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+def create_project_approval(chat_id, project, action):
+    fields = project_fields(project)
+    project_id = str(fields.get("id_proyecto", "")).strip()
+    name = str(fields.get("nombre") or project_id).strip()
+    token = secrets.token_hex(4)
+    PROJECTS_APPROVALS[token] = {
+        "chat_id": str(chat_id),
+        "record_id": str(project.get("id", "")),
+        "project_id": project_id,
+        "action": action,
+        "created_at": time.time(),
+    }
+    keyboard = {
+        "inline_keyboard": [[
+            {"text": "✅ Confirmar ejecución", "callback_data": f"project:approve:{token}"},
+            {"text": "❌ Cancelar", "callback_data": f"project:cancel:{token}"},
+        ]]
+    }
+    return telegram_send_message(
+        chat_id,
+        "⚠️ *Confirmación necesaria*\n\n"
+        f"Proyecto: *{name}*\n"
+        f"Acción: *{project_action_label(action)}*\n\n"
+        "Esta aprobación solo autoriza esta acción concreta. No autoriza publicar en TikTok ni ejecutar otras acciones.",
         parse_mode="Markdown",
         reply_markup=keyboard,
     )
+
+def find_projects_for_text(text, projects):
+    normalized = normalize_text_for_agent_selection(text).strip()
+    matches = []
+    for project in projects:
+        fields = project_fields(project)
+        terms = [
+            fields.get("id_proyecto", ""),
+            fields.get("nombre", ""),
+            fields.get("palabras_clave", ""),
+        ]
+        score = 0
+        for term in terms:
+            value = normalize_text_for_agent_selection(str(term)).strip()
+            if not value:
+                continue
+            if value and value in normalized:
+                score += 3 if value == normalize_text_for_agent_selection(str(fields.get("id_proyecto", ""))).strip() else 2
+            else:
+                words = [w for w in re.findall(r"[a-z0-9_]+", value) if len(w) >= 3]
+                score += sum(1 for word in words if word in normalized)
+        if score:
+            matches.append((score, project))
+    matches.sort(key=lambda item: item[0], reverse=True)
+    if not matches:
+        return []
+    best = matches[0][0]
+    return [project for score, project in matches if score == best]
 
 
 def telegram_answer_callback_query(
@@ -2238,7 +2478,13 @@ def telegram_answer_callback_query(
     return telegram_api_call("answerCallbackQuery", payload)
 
 
-def execute_bridge_action(chat_id, accion, action_label):
+def execute_bridge_action(chat_id, accion, action_label, project_record_id=None):
+    if accion not in PROJECT_ACTION_ALLOWLIST or not project_record_id:
+        raise RuntimeError(
+            "Acción bloqueada: debe proceder de un proyecto autorizado "
+            "y de una aprobación específica de Telegram."
+        )
+
     try:
         telegram_send_message(
             chat_id,
@@ -2264,6 +2510,21 @@ def execute_bridge_action(chat_id, accion, action_label):
                 )
 
         telegram_send_message(chat_id, str(message))
+
+        if not action_failed and project_record_id:
+            try:
+                update_project_last_execution(project_record_id)
+            except Exception as update_error:
+                print(
+                    "[Kurara OS] Acción completada, pero no se pudo actualizar "
+                    "ultima_ejecucion en Airtable:",
+                    update_error,
+                )
+                telegram_send_message(
+                    chat_id,
+                    "⚠️ La acción terminó, pero no se pudo actualizar "
+                    "ultima_ejecucion en Airtable.",
+                )
 
         try:
             send_telemetry_to_panel(
@@ -2329,59 +2590,100 @@ def process_telegram_callback(callback_query):
     message = callback_query.get("message") or {}
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
-
-    # Validar autorización antes de ejecutar cualquier acción.
     if chat_id is None or str(chat_id) != str(TELEGRAM_CHAT_ID):
-        print(
-            "[Kurara OS] Callback rechazado: chat_id no autorizado:",
-            chat_id,
-        )
-
         if callback_id:
             try:
-                telegram_answer_callback_query(
-                    callback_id,
-                    "No autorizado.",
-                )
-            except Exception as error:
-                print(
-                    "[Kurara OS] No se pudo confirmar callback rechazado:",
-                    error,
-                )
-
+                telegram_answer_callback_query(callback_id, "No autorizado.")
+            except Exception:
+                pass
         return
 
     data = str(callback_query.get("data", "")).strip()
-
-    # Confirmar el callback autorizado antes de procesar la acción.
     if callback_id:
         try:
             telegram_answer_callback_query(callback_id)
         except Exception as error:
-            print(
-                "[Kurara OS] No se pudo confirmar callback de Telegram:",
-                error,
-            )
+            print("[Kurara OS] No se pudo confirmar callback:", error)
 
     if data == "activar_p2":
-        execute_bridge_action(
-            chat_id,
-            "ejecutar_p2",
-            "Proyecto 2 (Clips VOD)",
-        )
+        # Compatibilidad segura: nunca ejecuta directamente.
+        telegram_projects_menu(chat_id)
+        return
+    if data == "ver_stats":
+        telegram_projects_menu(chat_id)
+        return
 
-    elif data == "ver_stats":
-        execute_bridge_action(
-            chat_id,
-            "estadisticas",
-            "estadísticas de TikTok",
-        )
+    parts = data.split(":")
+    if len(parts) == 3 and parts[:2] == ["project", "view"]:
+        try:
+            project = get_project_by_record_id(parts[2])
+        except Exception as error:
+            telegram_send_message(chat_id, f"⚠️ No se pudo verificar el proyecto en Airtable: {str(error)[:500]}")
+            return
+        if not project:
+            telegram_send_message(chat_id, "⚠️ El proyecto ya no existe en Airtable.")
+            return
+        telegram_project_actions_menu(chat_id, project)
+        return
 
-    else:
-        print(
-            "[Kurara OS] Callback ignorado: acción desconocida:",
-            data,
-        )
+    if len(parts) == 4 and parts[:2] == ["project", "request"]:
+        project_id, action = parts[2], parts[3]
+        if action not in PROJECT_ACTION_ALLOWLIST:
+            telegram_send_message(chat_id, "⛔ Acción no permitida.")
+            return
+        try:
+            project = next((p for p in get_airtable_projects() if str(project_fields(p).get("id_proyecto", "")) == project_id), None)
+        except Exception as error:
+            telegram_send_message(chat_id, f"⚠️ Airtable no está disponible. No se ejecutará nada: {str(error)[:400]}")
+            return
+        if not project or not project_is_executable(project) or action not in get_project_actions(project):
+            telegram_send_message(chat_id, "⛔ El proyecto, su estado o esa acción no están autorizados en Airtable.")
+            return
+        create_project_approval(chat_id, project, action)
+        return
+
+    if len(parts) == 3 and parts[0] == "project" and parts[1] in ("approve", "cancel"):
+        token = parts[2]
+        pending = PROJECTS_APPROVALS.get(token)
+        if not pending or pending.get("chat_id") != str(chat_id):
+            telegram_send_message(chat_id, "⚠️ Esta aprobación ya no existe, ha caducado o no pertenece a este chat. Vuelve a solicitarla.")
+            return
+        if parts[1] == "cancel":
+            PROJECTS_APPROVALS.pop(token, None)
+            telegram_send_message(chat_id, "❎ Ejecución cancelada. No se ha enviado ninguna acción.")
+            return
+        if time.time() - pending.get("created_at", 0) > 600:
+            PROJECTS_APPROVALS.pop(token, None)
+            telegram_send_message(chat_id, "⌛ La aprobación ha caducado. Solicita la acción de nuevo.")
+            return
+
+        # Consumir el token antes de cualquier operación para impedir reutilización.
+        PROJECTS_APPROVALS.pop(token, None)
+        try:
+            project = get_project_by_record_id(pending["record_id"])
+            if (
+                not project
+                or not project_is_executable(project)
+                or pending["action"] not in get_project_actions(project)
+                or pending["action"] not in PROJECT_ACTION_ALLOWLIST
+            ):
+                raise RuntimeError("El proyecto o la acción ya no cumplen los permisos de Airtable.")
+            fields = project_fields(project)
+            channel = normalize_text_for_agent_selection(str(fields.get("canal_ejecucion", ""))).strip()
+            if channel != "cloudflare_bridge":
+                raise RuntimeError("Canal de ejecución no compatible o no autorizado.")
+            execute_bridge_action(
+                chat_id,
+                pending["action"],
+                f"{fields.get('nombre', pending['project_id'])} — {project_action_label(pending['action'])}",
+                project_record_id=project.get("id"),
+            )
+        except Exception as error:
+            telegram_send_message(chat_id, f"⛔ Ejecución bloqueada: {str(error)[:700]}")
+        return
+
+    print("[Kurara OS] Callback ignorado:", data)
+
 
 # ============================================================
 # TELEGRAM COMMANDS
@@ -2418,9 +2720,10 @@ def telegram_help_message():
         "*/help* — Muestra esta ayuda.\n"
         "*/ayuda* — Alias de /help.\n"
         "*/proyectos* — Abre el menú de proyectos.\n"
-        "*/p2* — Ejecuta Proyecto 2 (Clips VOD).\n"
-        "*/stats* — Consulta estadísticas de TikTok.\n"
-        "*/ejecutar [nombre_proyecto]* — Prepara una solicitud.\n"
+        "*/p2* — Abre los proyectos para seleccionar Clips VOD.\n"
+        "*/stats* — Abre el registro de proyectos.\n"
+        "*/ejecutar [nombre_proyecto]* — Busca un proyecto en Airtable.\n"
+        "Toda ejecución requiere confirmación específica.\n"
         "*/exit* — Detiene el núcleo orquestador.\n\n"
         "🧠 *ORQUESTACIÓN AUTOMÁTICA*\n\n"
         "Las consultas normales se analizan y se asignan "
@@ -2485,20 +2788,8 @@ def handle_telegram_command(chat_id, text):
         telegram_projects_menu(chat_id)
         return True
 
-    if command == "/p2":
-        execute_bridge_action(
-            chat_id,
-            "ejecutar_p2",
-            "Proyecto 2 (Clips VOD)",
-        )
-        return True
-
-    if command in ("/stats", "/estadisticas"):
-        execute_bridge_action(
-            chat_id,
-            "estadisticas",
-            "estadísticas de TikTok",
-        )
+    if command in ("/p2", "/stats", "/estadisticas"):
+        telegram_projects_menu(chat_id)
         return True
 
     if command == "/ejecutar":
@@ -2515,24 +2806,24 @@ def handle_telegram_command(chat_id, text):
             return True
 
         project_name = " ".join(arguments).strip()
-
-        print(
-            "[Kurara OS] Solicitud de ejecución preparada "
-            "para el proyecto:",
-            project_name,
-        )
-
-        telegram_send_message(
-            chat_id,
-            (
-                "🚀 *Solicitud recibida.*\n\n"
-                f"*Proyecto:* `{project_name}`\n\n"
-                "Kurara OS ha preparado la solicitud. "
-                "Esta orden todavía no ejecuta una llamada real "
-                "a GitHub."
-            ),
-            parse_mode="Markdown",
-        )
+        try:
+            projects = get_airtable_projects()
+            matches = find_projects_for_text(project_name, projects)
+        except Exception as error:
+            telegram_send_message(
+                chat_id,
+                "⚠️ No puedo consultar Airtable Proyectos. "
+                "Por seguridad no ejecutaré nada: " + str(error)[:500],
+            )
+            return True
+        if len(matches) != 1:
+            telegram_send_message(
+                chat_id,
+                "No he encontrado un único proyecto inequívoco. "
+                "Abre /proyectos para seleccionar uno de la lista.",
+            )
+            return True
+        telegram_project_actions_menu(chat_id, matches[0])
         return True
 
     telegram_send_message(
@@ -2593,39 +2884,45 @@ def process_telegram_message(message):
 
     normalized_text = normalize_text_for_agent_selection(text).strip()
 
-    # Estos comandos exactos mantienen el comportamiento original.
-    # No se aplican a frases más largas ni a correcciones de modo.
-    if normalized_text in (
-        "activar proyecto",
-        "activar proyectos",
-    ):
+    # La activación conversacional consulta el registro de Airtable.
+    # Una coincidencia nunca ejecuta por sí sola: muestra el proyecto y pide aprobación.
+    activation_intent = bool(
+        re.search(
+            r"\b(activar|ejecutar|iniciar|lanza|lanzar|arranca|arrancar|despierta|despertar)\b",
+            normalized_text,
+        )
+        or normalized_text in ("proyectos", "activar proyecto", "activar proyectos")
+    )
+    if normalized_text in ("proyectos", "activar proyecto", "activar proyectos"):
         telegram_projects_menu(chat_id)
         return
-
-    if re.fullmatch(
-        r"ejecutar\s+proyecto\s+2",
-        normalized_text,
-    ):
-        execute_bridge_action(
-            chat_id,
-            "ejecutar_p2",
-            "Proyecto 2 (Clips VOD)",
-        )
-        return
-
-    if normalized_text in (
-        "estadistica",
-        "estadisticas",
-        "estadisticas tiktok",
-        "ver estadisticas",
-        "ver estadisticas tiktok",
-    ):
-        execute_bridge_action(
-            chat_id,
-            "estadisticas",
-            "estadísticas de TikTok",
-        )
-        return
+    if activation_intent:
+        try:
+            projects = get_airtable_projects()
+            if normalized_text in ("ejecutar proyecto 2", "ejecutar p2", "activar proyecto 2"):
+                matches = [
+                    project for project in projects
+                    if str(project_fields(project).get("id_proyecto", "")).strip() == "clips_vod"
+                ]
+            else:
+                matches = find_projects_for_text(normalized_text, projects)
+        except Exception as error:
+            telegram_send_message(
+                chat_id,
+                "⚠️ No puedo consultar Airtable Proyectos. "
+                "No ejecutaré ninguna acción: " + str(error)[:500],
+            )
+            return
+        if len(matches) == 1:
+            telegram_project_actions_menu(chat_id, matches[0])
+            return
+        if len(matches) > 1:
+            telegram_send_message(
+                chat_id,
+                "He encontrado varios proyectos posibles. Abre /proyectos y selecciona el correcto.",
+            )
+            telegram_projects_menu(chat_id)
+            return
 
     # Primero se genera la respuesta.
     try:
